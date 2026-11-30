@@ -648,7 +648,13 @@ stored rows: 16 (seq 1..16, turns 1..4: user → assistant(call) → tool → as
 
 ## API
 
-Interactive docs at `/docs` (Swagger UI) while the server runs.
+Interactive docs at `/docs` (Swagger UI) while the server runs. The OpenAPI document
+(`/openapi.json`, OpenAPI 3.1) is accurate enough for typed clients:
+* every response is typed;
+* every frontend route documents its real error codes;
+* `X-Session-ID` is marked **required** exactly where the server requires it, and optional on `/jobs/search`.
+
+It was checked with `npx openapi-typescript@7 openapi.json -o api.d.ts`.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -665,6 +671,8 @@ Interactive docs at `/docs` (Swagger UI) while the server runs.
 | POST | `/resumes/{id}/match` | Top-N (default 5) explained matches. Body: `limit`, `filters`, `apply_profile_filters`, `explain` |
 | GET | `/resumes/{id}/matches` | Latest stored match snapshot |
 | GET | `/resumes/{id}/jobs/{job_id}/skill-gap` | Deterministic gap report and learning sequence |
+| POST | `/resumes/{id}/jobs/{job_id}/match` | **Score one job** for the resume (body `{explain: false}`). See [Single-job match](#single-job-match) |
+| POST | `/resumes/{id}/jobs/{job_id}/outreach` | **Draft outreach** for one job (body `{tone, message_type, recipient_name?, recipient_role?}`). See [Outreach drafts](#outreach-drafts-endpoint) |
 | DELETE | `/resumes/{id}` | Hard delete: text, profile, embedding, snapshots (204) |
 
 | POST | `/agent/conversations` | Create (optional `resume_id`, `title`) → 201 |
@@ -682,6 +690,52 @@ Interactive docs at `/docs` (Swagger UI) while the server runs.
 and only observable tool activity is shown.
 
 All `/resumes/*` and `/agent/*` routes require `X-Session-ID`.
+
+### Single-job match
+`POST /resumes/{resume_id}/jobs/{job_id}/match` → `SingleJobMatchResponse`
+`{resume_id, generated_at, query_basis, explanation_source, result: MatchResult, warnings, usage}`.
+* **Same methodology as search**, because it is the same code. `score_job()` uses the identical
+  similarity SQL (`1 - (embedding <=> :resume_vector)`), the same candidate context and the same
+  `rank_job`. Tests assert field-for-field equality with `POST /jobs/search {resume_id}` for the
+  same job: score, all five components, and matched, missing and partial skills.
+* **`explain=false` (default) is fully deterministic and makes no LLM call.** `explain=true` makes
+  one LLM call for the narrative (why relevant, concerns, preparation topics). Scores are computed
+  before that call and never change. If the call fails, or no model is configured, the response
+  falls back to rule-based explanations and says so in `warnings`.
+* **Missing data is reported honestly:**
+  * With no resume embedding (`query_basis: "none"`), the semantic signal is *unavailable*: it is
+    dropped and the weights are renormalised, as search does in filter-only mode, plus a warning.
+    The keyword fallback isn't used, because its score is relative to a result set and means
+    nothing for a single job.
+  * A job without an embedding gets semantic status *unknown* (neutral prior), as in search.
+  * A missing resume embedding is generated on demand when an embedding service is configured.
+* **Errors:** 401, 404 (resume of another session, or unknown job), 409 (profile not extracted), 422.
+
+### Outreach drafts endpoint
+`POST /resumes/{resume_id}/jobs/{job_id}/outreach` → `OutreachDraftOut`
+`{job_id, job_title, company, message_type, tone, subject, body, char_count, grounded_on, missing_information, removed_claims, revision_used, source, status, usage}`.
+* It calls the same `outreach_service.draft_outreach` as the agent's `draft_outreach` tool, so the
+  same fact-checking applies: unsupported first-person skill claims and numbers are removed and
+  listed in `removed_claims`.
+* `status` is always `"draft_not_sent"`. Nothing is sent and nothing is stored: there is no draft
+  persistence in this milestone, so edits live in the client.
+* With no AI model configured, `source: "template"` is a draft built from the same facts.
+* **Errors:** 503 `llm_unavailable` (transient AI failure), 502 `llm_error` (unusable AI result),
+  401, 404, 409, 422 (bad `tone`/`message_type` or unknown fields). AI error messages are generic
+  and never relay upstream details.
+
+### Error responses
+| Status | Body (schema) | When |
+|---|---|---|
+| 401 / 404 / 409 / 413 / 415 / 502 / 503 | `ErrorResponse` = `{"detail": "text"}` or `{"detail": {"code", "message"}}` | auth header, ownership/not found, prerequisites, upload size/type, AI failures |
+| 422 | `HTTPValidationError` = `{"detail": [{"loc", "msg", "type"}]}`; for uploads also `ErrorResponse` with a document code (`ocr_required`, `pdf_corrupted`, …) | invalid request / rejected document |
+| 500 | `InternalErrorResponse` = `{"detail": "internal server error", "request_id"}` | unhandled error; `request_id` equals the `X-Request-ID` header |
+
+**CORS:** allowed origins come from `CORS_ORIGINS`. Methods are `GET`/`POST`/`DELETE`, and request
+headers are `Content-Type`/`X-Session-ID`/`X-Admin-Token`. `X-Request-ID` is **exposed** to browser
+JavaScript. The CORS middleware is the outermost layer, so CORS headers are present on every
+response, including 500s. Before this, a 500 had no CORS headers and its body was unreadable
+cross-origin.
 
 ```bash
 # example (needs GEMINI_API_KEY)
@@ -926,6 +980,7 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
 - [x] **Phase 4** — stateful career agent: native Gemini function calling, explicit tool loop, 3 tools over existing services, PostgreSQL history replay with thought signatures, state block, job allow-list, turn lease, 219 tests
   - [ ] Live Gemini agent test (implemented; not yet verified against live Gemini)
 - [x] **Gemini resilience** — shared retry policy (server retry delay, cap, 504 budget, transient vs permanent), embedding pacing, partial-batch persistence, independent live checks, real-embedding cache for live tests, explicit NOT VERIFIED skips, session-wide prefetch gate, embedding-free agent live test, AFC disabled on all requests, non-live Gemini guard, no empty conversations from failed `/agent/chat`; 295 deterministic tests
+- [x] **Phase 5A.1 API readiness** — standalone outreach endpoint, single-job match endpoint (search-consistent), typed OpenAPI with documented errors and accurate session header, CORS exposes X-Request-ID (also on 500s); 316 deterministic tests
 - [ ] **Phase 5** — React + TypeScript + Tailwind frontend
 - [ ] **Phase 6** — evaluation suite (P@5, R@5, NDCG@5), latency/token observability
 - [ ] **Phase 7** — Docker Compose full stack, Render/Railway deployment

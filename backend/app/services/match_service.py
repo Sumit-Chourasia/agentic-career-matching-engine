@@ -29,13 +29,14 @@ from app.schemas.matching import (
     MatchRequest,
     MatchResponse,
     MatchResult,
+    SingleJobMatchResponse,
 )
 from app.schemas.resume import CandidateProfile
 from app.schemas.search import RankedJob, SearchFilters, SearchRequest
 from app.services.embedding_service import Embedder
 from app.services.llm_service import LLMClient, LLMError, dumps_untrusted
 from app.services.resume_service import run_embedding
-from app.services.retrieval_service import hybrid_search
+from app.services.retrieval_service import hybrid_search, score_job
 from app.services.skill_gap_service import skill_gap
 from app.services.skills import detect_skills
 
@@ -199,6 +200,69 @@ def llm_explanations(llm: LLMClient, profile: CandidateProfile, results: list[Ra
 
 
 # ------------------------------------------------------------------ orchestration
+def resume_vector(db: Session, resume: Resume, embedder: Embedder | None) -> list[float] | None:
+    """The stored resume embedding, generated (and stored for reuse) when missing and possible."""
+    vector = db.scalar(select(Resume.embedding).where(Resume.id == resume.id))
+    if vector is None and embedder is not None:
+        run_embedding(db, resume, embedder)
+        vector = db.scalar(select(Resume.embedding).where(Resume.id == resume.id))
+    return None if vector is None else list(vector)
+
+
+def to_match_result(profile: CandidateProfile, r: RankedJob, exp: JobExplanation) -> MatchResult:
+    return MatchResult(
+        job=r.job,
+        match_score=r.match_score,
+        components=r.components,
+        matched_required_skills=r.matched_required_skills,
+        matched_preferred_skills=r.matched_preferred_skills,
+        partial_skills=r.partial_skills,
+        missing_required_skills=r.missing_required_skills or [],
+        missing_preferred_skills=r.missing_preferred_skills or [],
+        resume_evidence=map_evidence(profile, r),
+        why_relevant=exp.why_relevant,
+        concerns=exp.concerns,
+        preparation_topics=exp.preparation_topics,
+        score_breakdown=r.explanation,
+    )
+
+
+def match_single_job(
+    db: Session, resume: Resume, job: Job, *, explain: bool, embedder: Embedder | None, llm: LLMClient | None
+) -> SingleJobMatchResponse:
+    """Score one job for a resume with the same methodology as search (score_job), plus the
+    same evidence mapping and explanations as /match. explain=False never calls an LLM."""
+    profile = CandidateProfile.model_validate(resume.structured_profile)
+    warnings: list[str] = []
+    vector = resume_vector(db, resume, embedder)
+    if vector is None:
+        reason = resume.embedding_error or "no embedding service configured"
+        warnings.append(f"No resume embedding ({reason}): semantic relevance was not scored; "
+                        "the score uses the remaining signals with renormalised weights.")
+    ranked = score_job(db, job.id, profile=profile, query_vector=vector)
+    if ranked.components["semantic"].status == "unknown":
+        warnings.append("This job has no embedding yet; its semantic relevance is scored as unknown.")
+
+    exp, source, usage = None, "deterministic", None
+    if explain and llm is None:
+        warnings.append("GEMINI_API_KEY not configured: explanations are rule-based.")
+    elif explain:
+        try:
+            by_id, u = llm_explanations(llm, profile, [ranked], {job.id: job})
+            exp, usage = by_id.get(job.id), u.as_dict()
+            source = "llm" if exp is not None else "deterministic"
+            if exp is None:
+                warnings.append("The model returned no usable explanation; showing rule-based explanations.")
+        except LLMError as exc:
+            warnings.append(f"AI explanations unavailable ({str(exc)[:120]}); showing rule-based explanations.")
+    exp = exp or deterministic_explanation(profile, ranked, job)
+    return SingleJobMatchResponse(
+        resume_id=str(resume.id), generated_at=datetime.now(UTC),
+        query_basis="resume_embedding" if vector is not None else "none",
+        explanation_source=source, result=to_match_result(profile, ranked, exp), warnings=warnings, usage=usage,
+    )
+
+
 def match_resume(
     db: Session, resume: Resume, req: MatchRequest, *, embedder: Embedder | None, llm: LLMClient | None
 ) -> MatchResponse:
@@ -206,12 +270,9 @@ def match_resume(
     profile = CandidateProfile.model_validate(resume.structured_profile)
     warnings: list[str] = []
 
-    vector = db.scalar(select(Resume.embedding).where(Resume.id == resume.id))
+    vector = resume_vector(db, resume, embedder)  # generated once, reused on later matches
     if vector is None and embedder is not None:
-        run_embedding(db, resume, embedder)  # generate once, reuse on later matches
-        vector = db.scalar(select(Resume.embedding).where(Resume.id == resume.id))
-        if vector is None:
-            warnings.append(f"Resume embedding failed ({resume.embedding_error}); matched on profile keywords instead.")
+        warnings.append(f"Resume embedding failed ({resume.embedding_error}); matched on profile keywords instead.")
     query_basis = "resume_embedding" if vector is not None else "profile_text"
 
     filters, filter_notes = profile_filters(profile, req)
@@ -220,7 +281,7 @@ def match_resume(
         query_basis = "none"
     search = hybrid_search(
         db, SearchRequest(query=query, filters=filters, page_size=req.limit), embedder,
-        profile=profile, query_vector=None if vector is None else list(vector),
+        profile=profile, query_vector=vector,
     )
     warnings += search.warnings
     jobs = {j.id: j for j in db.scalars(select(Job).where(Job.id.in_([r.job.id for r in search.results])))}
@@ -239,21 +300,7 @@ def match_resume(
     results = []
     for r in search.results:
         exp = explanations.get(r.job.id) or deterministic_explanation(profile, r, jobs[r.job.id])
-        results.append(MatchResult(
-            job=r.job,
-            match_score=r.match_score,
-            components=r.components,
-            matched_required_skills=r.matched_required_skills,
-            matched_preferred_skills=r.matched_preferred_skills,
-            partial_skills=r.partial_skills,
-            missing_required_skills=r.missing_required_skills or [],
-            missing_preferred_skills=r.missing_preferred_skills or [],
-            resume_evidence=map_evidence(profile, r),
-            why_relevant=exp.why_relevant,
-            concerns=exp.concerns,
-            preparation_topics=exp.preparation_topics,
-            score_breakdown=r.explanation,
-        ))
+        results.append(to_match_result(profile, r, exp))
     if source == "llm" and len(explanations) < len(results):
         warnings.append(f"{len(results) - len(explanations)} explanation(s) were rule-based (model omitted them).")
 

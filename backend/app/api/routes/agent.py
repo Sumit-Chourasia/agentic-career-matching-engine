@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_session_id
+from app.api.errors import error_responses
 from app.db.session import get_db
 from app.schemas.agent import (
     AgentReply,
@@ -28,7 +29,8 @@ from app.services.llm_service import LLMClient, get_llm
 router = APIRouter(prefix="/agent", tags=["agent"])
 
 
-@router.post("/conversations", response_model=ConversationOut, status_code=status.HTTP_201_CREATED)
+@router.post("/conversations", response_model=ConversationOut, status_code=status.HTTP_201_CREATED,
+             responses=error_responses(401, 404))
 def create_conversation(
     body: CreateConversationRequest | None = None,
     session_id: str = Depends(get_session_id), db: Session = Depends(get_db),
@@ -38,18 +40,18 @@ def create_conversation(
     return convs.conversation_detail(db, conv)
 
 
-@router.get("/conversations", response_model=list[ConversationOut])
+@router.get("/conversations", response_model=list[ConversationOut], responses=error_responses(401))
 def list_conversations(session_id: str = Depends(get_session_id), db: Session = Depends(get_db)) -> list[ConversationOut]:
     return convs.list_conversations(db, session_id)
 
 
-@router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
+@router.get("/conversations/{conversation_id}", response_model=ConversationDetail, responses=error_responses(401, 404))
 def get_conversation(conversation_id: uuid.UUID, session_id: str = Depends(get_session_id),
                      db: Session = Depends(get_db)) -> ConversationDetail:
     return convs.conversation_detail(db, convs.get_owned_conversation(db, session_id, conversation_id))
 
 
-@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
+@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut], responses=error_responses(401, 404))
 def get_messages(
     conversation_id: uuid.UUID, limit: int = Query(100, ge=1, le=500), before_seq: int | None = Query(None, ge=1),
     session_id: str = Depends(get_session_id), db: Session = Depends(get_db),
@@ -58,14 +60,15 @@ def get_messages(
     return convs.public_messages(db, conv, limit=limit, before_seq=before_seq)
 
 
-@router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT, responses=error_responses(401, 404))
 def delete_conversation(conversation_id: uuid.UUID, session_id: str = Depends(get_session_id),
                         db: Session = Depends(get_db)) -> Response:
     convs.delete_conversation(db, convs.get_owned_conversation(db, session_id, conversation_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/conversations/{conversation_id}/messages", response_model=AgentReply)
+@router.post("/conversations/{conversation_id}/messages", response_model=AgentReply,
+             responses=error_responses(401, 404, 409, 503))
 def send_message(
     conversation_id: uuid.UUID, body: SendMessageRequest,
     session_id: str = Depends(get_session_id), db: Session = Depends(get_db),
@@ -76,7 +79,7 @@ def send_message(
                           llm=llm, embedder=embedder)
 
 
-@router.post("/chat", response_model=AgentReply)
+@router.post("/chat", response_model=AgentReply, responses=error_responses(401, 404, 409, 503))
 def chat(
     body: ChatRequest, session_id: str = Depends(get_session_id), db: Session = Depends(get_db),
     llm: LLMClient | None = Depends(get_llm), embedder: Embedder | None = Depends(get_embedder),

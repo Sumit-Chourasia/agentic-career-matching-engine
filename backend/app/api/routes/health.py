@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.schemas.common import HealthResponse
 
 router = APIRouter(tags=["health"])
 
 
-@router.get("/health")
+@router.get("/health", response_model=HealthResponse,
+            responses={503: {"model": HealthResponse, "description": "Database unreachable (status: degraded)"}})
 def health(db: Session = Depends(get_db)) -> JSONResponse:
     """Liveness + readiness: verifies the DB answers and pgvector is installed.
     Returns 503 (not 200) when the DB is unreachable so load balancers stop routing."""

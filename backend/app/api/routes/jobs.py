@@ -3,10 +3,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, defer
 
 from app.api.deps import require_admin
+from app.api.errors import error_responses
 from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.job import Job
-from app.schemas.job import IngestRequest, IngestStats, JobOut
+from app.schemas.job import IngestRequest, IngestStats, JobListResponse, JobOut
 from app.services.embedding_service import Embedder, get_embedder
 from app.services.ingestion_service import ingest_jobs
 from app.services.retrieval_service import job_out
@@ -26,12 +27,12 @@ def ingest(
     return ingest_jobs(db, body.jobs, embedder)
 
 
-@router.get("", response_model=dict)
+@router.get("", response_model=JobListResponse)
 def list_jobs(
     db: Session = Depends(get_db),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
-) -> dict:
+) -> JobListResponse:
     total = db.scalar(select(func.count()).select_from(Job))
     rows = db.execute(
         select(Job, Job.embedding.is_not(None))
@@ -40,10 +41,10 @@ def list_jobs(
         .limit(limit)
         .offset(offset)
     )
-    return {"total": total, "items": [job_out(j, has) for j, has in rows]}
+    return JobListResponse(total=total, items=[job_out(j, has) for j, has in rows])
 
 
-@router.get("/{job_id}", response_model=JobOut)
+@router.get("/{job_id}", response_model=JobOut, responses=error_responses(404))
 def get_job(job_id: int, db: Session = Depends(get_db)) -> JobOut:
     row = db.execute(
         select(Job, Job.embedding.is_not(None)).options(defer(Job.embedding), defer(Job.search_tsv)).where(Job.id == job_id)

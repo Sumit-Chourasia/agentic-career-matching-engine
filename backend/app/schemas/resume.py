@@ -144,3 +144,11 @@ class CandidateProfile(_Base):
     def skill_confidence(self) -> dict[str, float]:
         """Canonical skill -> ranking confidence (1.0 explicitly stated, 0.5 inferred)."""
         return {name: EVIDENCE_WEIGHT[s.evidence_type] for name, s in self.skill_index().items()}
+
+
+class ProfileResponse(BaseModel):
+    resume_id: str
+    extraction_method: Literal["llm", "rule_based"] | None
+    model: str | None
+    warnings: list[str]
+    profile: CandidateProfile

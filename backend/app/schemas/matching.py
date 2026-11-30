@@ -120,3 +120,23 @@ class MatchResponse(BaseModel):
     warnings: list[str]
     usage: dict | None = None
     timings: Timings
+
+
+class SingleJobMatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # False (default): fully deterministic, no LLM call. True: one LLM call for the narrative
+    # (why relevant / concerns / preparation); scores are computed before it and never change.
+    explain: bool = False
+
+
+class SingleJobMatchResponse(BaseModel):
+    resume_id: str
+    generated_at: datetime
+    # resume_embedding: semantic relevance scored from the resume vector (same SQL as search)
+    # none: no resume vector available -> semantic signal "unavailable" (dropped, weights renormalised)
+    query_basis: Literal["resume_embedding", "none"]
+    explanation_source: Literal["llm", "deterministic"]
+    result: MatchResult
+    warnings: list[str]
+    usage: dict | None = None

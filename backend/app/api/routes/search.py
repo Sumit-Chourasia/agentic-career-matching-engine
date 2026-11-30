@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_owned_resume, optional_session_id
+from app.api.errors import error_responses
 from app.db.session import get_db
 from app.models.resume import Resume
 from app.schemas.resume import CandidateProfile
@@ -13,7 +14,7 @@ from app.services.retrieval_service import hybrid_search
 router = APIRouter(prefix="/jobs", tags=["search"])
 
 
-@router.post("/search", response_model=SearchResponse)
+@router.post("/search", response_model=SearchResponse, responses=error_responses(401, 404))
 def search_jobs(
     body: SearchRequest,
     db: Session = Depends(get_db),

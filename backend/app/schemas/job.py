@@ -148,3 +148,8 @@ class JobOut(BaseModel):
     is_synthetic: bool
     seniority: str | None
     has_embedding: bool = False
+
+
+class JobListResponse(BaseModel):
+    total: int
+    items: list[JobOut]

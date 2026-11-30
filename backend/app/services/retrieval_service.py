@@ -219,6 +219,62 @@ def retrieve_candidates(
     return "filter_only", _fetch(db, stmt)
 
 
+def _rank_row(row: _Row, candidate: CandidateContext, method: str, today: date, cfg: RankingConfig) -> RankResult:
+    """The single place a retrieved row is scored (search, matching and single-job matching)."""
+    j = row.job
+    features = JobFeatures(j.id, j.required_skills, j.preferred_skills, j.experience_min, j.experience_max,
+                           j.salary_min, j.salary_max, j.date_posted)
+    return rank_job(features, candidate, similarity=row.similarity, relevance_method=method,
+                    has_embedding=row.has_embedding, today=today, cfg=cfg)
+
+
+def _ranked_job(row: _Row, res: RankResult) -> RankedJob:
+    return RankedJob(
+        job=job_out(row.job, row.has_embedding),
+        match_score=res.score,
+        components={
+            n: SignalOut(score=s.score, status=s.status, weight=res.weights_used[n],
+                         contribution=res.contributions[n], detail=s.detail)
+            for n, s in res.signals.items()
+        },
+        similarity=None if row.similarity is None else round(row.similarity, 4),
+        matched_skills=res.skills.matched,
+        matched_required_skills=res.skills.matched_required,
+        matched_preferred_skills=res.skills.matched_preferred,
+        partial_skills=[PartialSkillOut(**vars(p)) for p in res.skills.partial],
+        missing_required_skills=res.skills.missing_required,
+        missing_preferred_skills=res.skills.missing_preferred,
+        explanation=res.explanation,
+    )
+
+
+def score_job(
+    db: Session, job_id: int, *, profile: CandidateProfile | None, query_vector: list[float] | None,
+    today: date | None = None,
+) -> RankedJob | None:
+    """Score ONE job exactly as hybrid_search scores it for a resume with no query or filters.
+
+    Same similarity SQL expression (1 - (embedding <=> :vec)), same candidate context
+    (build_candidate on an empty SearchRequest), same rank_job. Relevance method:
+      * query_vector given -> "semantic" (a job without an embedding is scored as unknown,
+        exactly as in semantic search)
+      * no query_vector    -> "none": the semantic signal is unavailable and dropped (what
+        search does in filter-only mode). The lexical fallback is NOT used: its score is
+        relative to the best match in a result set, which is meaningless for a single job.
+    Returns None if the job does not exist."""
+    if query_vector is not None:
+        stmt = _base((1 - Job.embedding.cosine_distance(query_vector)).label("sim")).where(Job.id == job_id)
+        method = "semantic"
+    else:
+        stmt = _base(literal(None).label("sim")).where(Job.id == job_id)
+        method = "none"
+    rows = _fetch(db, stmt)
+    if not rows:
+        return None
+    candidate = build_candidate(SearchRequest(), profile, [])
+    return _ranked_job(rows[0], _rank_row(rows[0], candidate, method, today or date.today(), ranking_config()))
+
+
 def _sort_key(sort: str):  # noqa: ANN202
     def relevance(p: tuple[_Row, RankResult]):  # noqa: ANN202
         row, res = p
@@ -284,24 +340,7 @@ def hybrid_search(
     t0 = time.perf_counter()
     cfg = ranking_config(RankingWeights(**req.weights.model_dump()) if req.weights else None)
     method = {"semantic": "semantic", "lexical": "lexical", "filter_only": "none"}[mode]
-    ranked = [
-        (
-            row,
-            rank_job(
-                JobFeatures(
-                    row.job.id, row.job.required_skills, row.job.preferred_skills, row.job.experience_min,
-                    row.job.experience_max, row.job.salary_min, row.job.salary_max, row.job.date_posted,
-                ),
-                candidate,
-                similarity=row.similarity,
-                relevance_method=method,
-                has_embedding=row.has_embedding,
-                today=today,
-                cfg=cfg,
-            ),
-        )
-        for row in rows
-    ]
+    ranked = [(row, _rank_row(row, candidate, method, today, cfg)) for row in rows]
     ranked.sort(key=_sort_key(req.sort))
     timings.ranking_ms = round((time.perf_counter() - t0) * 1000, 1)
 
@@ -311,26 +350,7 @@ def hybrid_search(
 
     start = (req.page - 1) * req.page_size
     page = ranked[start : start + req.page_size]
-    results = [
-        RankedJob(
-            job=job_out(row.job, row.has_embedding),
-            match_score=res.score,
-            components={
-                n: SignalOut(score=s.score, status=s.status, weight=res.weights_used[n],
-                             contribution=res.contributions[n], detail=s.detail)
-                for n, s in res.signals.items()
-            },
-            similarity=None if row.similarity is None else round(row.similarity, 4),
-            matched_skills=res.skills.matched,
-            matched_required_skills=res.skills.matched_required,
-            matched_preferred_skills=res.skills.matched_preferred,
-            partial_skills=[PartialSkillOut(**vars(p)) for p in res.skills.partial],
-            missing_required_skills=res.skills.missing_required,
-            missing_preferred_skills=res.skills.missing_preferred,
-            explanation=res.explanation,
-        )
-        for row, res in page
-    ]
+    results = [_ranked_job(row, res) for row, res in page]
     timings.total_ms = round((time.perf_counter() - started) * 1000, 1)
     log.info(
         "search",

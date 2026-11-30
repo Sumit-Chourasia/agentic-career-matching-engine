@@ -11,6 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.schemas.outreach import MessageType, Tone
 from app.services.skills import canonical_skills
 
 EmploymentType = Literal["full_time", "part_time", "contract", "internship"]
@@ -58,8 +59,8 @@ class DraftOutreachArgs(_Args):
     resume_id: uuid.UUID | None = Field(default=None, description="Defaults to the conversation's resume.")
     recipient_name: str | None = Field(default=None, max_length=100, description="Only if the user provided it.")
     recipient_role: str | None = Field(default=None, max_length=100, description="e.g. 'Engineering Manager'. Only if known.")
-    tone: Literal["professional", "friendly", "concise"] = "professional"
-    message_type: Literal["linkedin", "email"] = "linkedin"
+    tone: Tone = "professional"
+    message_type: MessageType = "linkedin"
 
 
 # ------------------------------------------------------------------ API
