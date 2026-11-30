@@ -30,7 +30,7 @@ from sqlalchemy.engine import make_url  # noqa: E402
 
 from app.db.session import SessionLocal, engine  # noqa: E402
 from app.services.embedding_service import EmbeddingError, get_embedder  # noqa: E402
-from app.services.llm_service import LLMError, StructuredResult, Usage, get_llm  # noqa: E402
+from app.services.llm_service import LLMError, StructuredResult, Usage, chat_result, get_llm  # noqa: E402
 
 DIM = 768
 _TOKEN = re.compile(r"[a-z0-9+#.]+")
@@ -97,6 +97,22 @@ def _database():
 
 
 @pytest.fixture(autouse=True)
+def _no_gemini_outside_live_tests(request, monkeypatch):
+    """Deterministic tests must never reach Gemini, even when ../.env holds a real key: blank the
+    key and drop any cached real clients for every test not marked `live`. Tests that need a
+    configured-looking client set a dummy key themselves (no network calls are made)."""
+    if request.node.get_closest_marker("live"):
+        yield
+        return
+    from app.services import embedding_service, llm_service
+
+    monkeypatch.setattr(get_settings(), "gemini_api_key", None)
+    monkeypatch.setattr(embedding_service, "_embedder", None)
+    monkeypatch.setattr(llm_service, "_llm", None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _clean_tables():
     yield
     with engine.begin() as conn:
@@ -123,11 +139,30 @@ class FakeLLM:
 
     model_name = "fake-llm"
 
-    def __init__(self, responses: dict | None = None, fail_with: str | None = None):
+    def __init__(self, responses: dict | None = None, fail_with: str | None = None, chat_script: list | None = None):
         self.responses = responses or {}
         self.fail_with = fail_with
         self.prompts: list[str] = []
         self.systems: list[str] = []
+        # chat(): each entry is a types.Content (model turn), a callable(system, contents) ->
+        # Content, or an Exception to raise. Every request is recorded for assertions.
+        self.chat_script = list(chat_script or [])
+        self.chat_calls: list[dict] = []
+
+    def chat(self, *, system, contents, tools, allow_tools=True):
+        self.chat_calls.append({"system": system, "contents": [c.model_copy(deep=True) for c in contents],
+                                "allow_tools": allow_tools, "tools": tools})
+        if self.fail_with:
+            raise LLMError(self.fail_with)
+        if not self.chat_script:
+            raise AssertionError("FakeLLM chat script exhausted")
+        step = self.chat_script.pop(0)
+        if callable(step):
+            step = step(system, contents)
+        if isinstance(step, Exception):
+            raise step
+        usage = Usage(prompt_tokens=800, completion_tokens=60, thinking_tokens=20, total_tokens=880, calls=1, latency_ms=7.0)
+        return chat_result(step, usage, "STOP")
 
     def generate_structured(self, *, system, prompt, schema, temperature=0.1):
         self.systems.append(system)

@@ -4,13 +4,15 @@ An AI career platform: upload a resume, get it parsed into a structured profile,
 hybrid (semantic + SQL) retrieval, see a transparent match score for every job, and talk to a
 stateful agent that can search, analyse skill gaps and draft outreach.
 
-> **Status: Phase 3 of 7 complete.** Backend, database, ingestion, hybrid retrieval, ranking and
-> resume intelligence (upload, extraction, matching, skill gaps) are implemented and tested.
-> The agent, frontend, evaluation and deployment are still to come — sections for them below are
-> marked *planned*.
+> **Status: Phase 4 of 7 complete.** Backend, database, ingestion, hybrid retrieval, ranking,
+> resume intelligence and the stateful career agent (native Gemini function calling, three tools,
+> PostgreSQL-persisted conversations) are implemented and tested. The frontend, evaluation and
+> deployment are still to come — sections for them below are marked *planned*.
 >
-> **Real Gemini calls have not been run yet** (no API key configured in development). Gemini code
-> paths are covered by stubbed-transport tests, and live tests are ready (`pytest -m live`).
+> **No live Gemini check has passed yet.** A key is configured in development. Earlier live runs
+> (before the resilience changes) failed on free-tier quota (429) and service availability
+> (503/504), and the current live suite (`pytest -m live -rs -s`) hasn't completed a run yet.
+> Gemini code paths are covered deterministically by stubbed transports and a scripted model.
 >
 > **All job listings are synthetic demo data** (`source = "synthetic_demo"`, fictional
 > companies). They are not real vacancies.
@@ -24,6 +26,8 @@ stateful agent that can search, analyse skill gaps and draft outreach.
 - [Ranking formula](#ranking-formula)
 - [Performance](#performance)
 - [Resume intelligence](#resume-intelligence)
+- [Career agent](#career-agent)
+- [Gemini quotas, retries and timeouts](#gemini-quotas-retries-and-timeouts)
 - [API](#api)
 - [Local setup](#local-setup)
 - [Testing](#testing)
@@ -51,7 +55,10 @@ flowchart LR
     MATCH --> RET
     MATCH --> LLM
     RES --> PG
-    API -. planned .-> AGENT[Career agent<br/>Gemini function calling]
+    API --> AGENT[Career agent<br/>native function calling<br/>3 tools, persisted memory]
+    AGENT --> RET
+    AGENT --> MATCH
+    AGENT --> LLM
 ```
 
 Design rules that the code follows:
@@ -484,6 +491,161 @@ Result #1 includes `resume_evidence` such as `("flask", "- Built internal dashbo
 deterministic `why_relevant` ("You cover 4 of 4 required skills…", "Experience fits: 4 yrs fits the
 2-5 yrs range.") and `score_breakdown` lines.
 
+## Career agent
+
+A stateful assistant built on **native Gemini function calling** (`google-genai` 2.8.0,
+`client.models.generate_content`). **The tool loop is our own code.** The SDK's automatic function
+calling (AFC) is explicitly disabled (`AutomaticFunctionCallingConfig(disable=True)`) on **every**
+`generate_content` request: agent chat steps, *and* structured-output calls (extraction, match
+explanations, outreach). Left unset, the SDK defaults AFC to enabled. The model can only
+*request* a tool; nothing runs until the executor validates it.
+
+```mermaid
+flowchart LR
+    API[POST /agent/conversations/id/messages] --> SVC[agent_service<br/>lease · persistence]
+    SVC --> CONV[conversation_service<br/>history replay + state block]
+    CONV --> PG[(PostgreSQL<br/>messages · search_sessions)]
+    SVC --> AG[career_agent<br/>explicit tool loop]
+    AG <-->|contents + tool declarations<br/>function_call / function_response| GEM[(Gemini<br/>GEMINI_CHAT_MODEL)]
+    AG --> EX[tool_executor<br/>registry lookup · Pydantic validation<br/>savepoint · loop guard]
+    EX --> T1[search_jobs] --> RET[retrieval_service.hybrid_search]
+    EX --> T2[get_skill_gap] --> GAP[skill_gap_service]
+    EX --> T3[draft_outreach] --> OUT[outreach_service<br/>grounding check]
+    T1 & T2 & T3 --> CTX[ToolContext<br/>resume ownership · job allow-list]
+```
+
+### Execution flow (one user message)
+1. **Validate:** session ownership of the conversation (404 otherwise), message size, and any
+   `resume_id` to bind (it must belong to the session).
+2. **Take the turn lease.** An atomic `UPDATE conversations SET locked_until = now()+…` is a
+   compare-and-set, so a second concurrent message gets **409** `turn_in_progress`. It's a lease,
+   not a held lock, so no transaction stays open across LLM calls, and a crashed request's lease expires.
+3. Persist the user message, then load history (see the context strategy below) and build the
+   system instruction: role prompt + **CONVERSATION STATE** JSON from the database.
+4. **Loop** (≤ `AGENT_MAX_ITERATIONS`, default 5):
+   1. `chat(system, contents, tools)` → the model's `Content`, persisted **verbatim** (thought signatures included).
+   2. No function calls → that text is the answer.
+   3. Otherwise execute each call (≤ `AGENT_MAX_CALLS_PER_STEP` per step; extra calls get an error
+      response), build one `Content(role="user")` of `function_response` parts **paired by call
+      `id`**, persist it, append both, and repeat.
+5. **Budget spent:** one final call with `FunctionCallingConfigMode.NONE` makes the model answer
+   from the evidence it has (`stopped_reason: "iteration_limit"`).
+6. **Gemini failure** (after 3 attempts with backoff in `llm_service`): a model-role notice is
+   stored so the history stays replayable, and the reply is `stopped_reason: "model_error"` with
+   the tool activity done so far. **Nothing is retried silently, and no tool is reported that
+   didn't run.**
+7. Release the lease, log the turn metrics, and return the `AgentReply`.
+
+### Tools
+Declarations are **generated from the Pydantic argument models** (`gemini_schema()` drops titles and
+collapses `Optional`), so what the model sees and what the executor enforces can't drift.
+Arguments use `extra="forbid"`: an invented parameter is an error, not silently ignored.
+
+| Tool | Arguments | Backed by | Returns |
+|---|---|---|---|
+| `search_jobs` | `query?`, `resume_id?`, `location?`, `remote_only`, `min_salary?`, `experience_years?` (excludes jobs needing > years+1), `employment_type[]?`, `technologies[]?`, `seniority[]?`, `company_size[]?`, `limit` 1–10 | `hybrid_search` (Phase 2 ranking, unchanged); ranks against the conversation's resume by default | positions, job ids, title/company/location, `match_score`, per-signal scores, matched/missing/partial skills, top explanation lines. **No descriptions** (long untrusted text) |
+| `get_skill_gap` | `job_id`, `resume_id?` | `skill_gap` (Phase 3) | coverage %, existing/missing/partial required and preferred skills, priorities, learning sequence with prerequisites |
+| `draft_outreach` | `job_id`, `resume_id?`, `recipient_name?`, `recipient_role?`, `tone` professional\|friendly\|concise, `message_type` linkedin\|email | `outreach_service` | editable draft, `grounded_on`, `missing_information`, `removed_claims`, `source` llm\|template, `status: "draft_not_sent"` |
+
+Example call → response (from the database-backed demo below):
+```json
+{"name": "get_skill_gap", "args": {"job_id": 211}}
+{"result": {"job_id": 211, "job_title": "Python Developer", "required_coverage_pct": 100.0,
+            "missing_required": [], "missing_preferred": [{"skill": "typescript", "priority": "low", "...": "..."}],
+            "learning_sequence": [{"order": 1, "skill": "javascript", "kind": "prerequisite"},
+                                  {"order": 2, "skill": "typescript", "kind": "learn"}]}}
+```
+
+**Executor gate**, applied to every call:
+1. The name must be in the closed registry (no reflection, no dynamic import) → else `unknown_tool`.
+2. Pydantic validation → else `invalid_arguments` with field-level messages.
+3. An identical successful call earlier in the turn → cached result plus a note (loop guard).
+4. The handler runs in a **SAVEPOINT**:
+   * `ToolError` → a safe message plus `error_type`;
+   * any other exception → rollback, a server-side log, and a generic message (no stack traces or
+     internal details reach the model or the user; a test asserts a secret in the exception text never leaks).
+
+Errors go back to the model as function responses, so it can recover by asking the user or
+searching first.
+
+**Grounded outreach.** The model writes; `grounding_problems()` checks the result
+deterministically:
+* A first-person sentence may name **only skills the resume demonstrates exactly**. A related
+  skill (Docker for Kubernetes) earns ranking credit but never justifies "I have Kubernetes experience".
+* **Every number must appear as a whole token** in the resume, the job or the verified profile years.
+
+A failing draft gets one revision pass with the problems listed. If it still fails, the offending
+sentences are removed and reported in `removed_claims`. Without a key, a template built from the
+same facts is returned (`source: "template"`); it only calls a skill "project" experience when it
+wasn't used in a paid role.
+
+### Conversation persistence and memory
+Existing tables, extended by migration `0004` (additive): `conversations.title`,
+`conversations.locked_until`, `messages.turn`, `messages.meta`.
+
+| Row | `content` | `tool_calls` | `model_parts` |
+|---|---|---|---|
+| user | text | — | `[Content(user, text)]` |
+| assistant | visible text | `[{id, name, args}]` when tools were requested | the model's `Content` **exactly as returned** |
+| tool | — | executed-call records (args, ok, error, summary, latency, result) | `[Content(user, function_responses)]` as sent |
+
+**Replay is lossless:** history = the `model_parts` concatenated in `seq` order. A test disposes
+the connection pool (as a restart would) and verifies the replay, including **thought-signature
+bytes** and the call-id ↔ response-id pairing.
+
+**Context-window strategy** (deterministic, no summarisation, no vector memory):
+* The last `AGENT_HISTORY_TURNS` (default 8) user turns are replayed in full. Older turns are
+  dropped **as whole turns**, so a function call is never separated from its response.
+* Every turn, the system instruction carries a **CONVERSATION STATE** block from the database:
+  bound resume (id, status, verified years, explicit skills) and the **latest search's ordered
+  results** (position → job id, title, company), plus `earlier_turns_not_shown`. "The second one"
+  resolves even after the turn that produced it has been truncated away (tested).
+* Tool payloads are compact by construction (≤ 10 jobs, no descriptions).
+
+**Reference grounding is enforced in code.** A tool may act only on job ids that this
+conversation's searches returned (`search_sessions`) or that the user typed ("job 42", "#42").
+Any other id, even one that exists in the database, is rejected as `unknown_job_reference`,
+so the model can't use a guessed id.
+
+### Security and session isolation
+* Every route is scoped to `X-Session-ID`. Another session's conversation or resume returns **404**
+  (indistinguishable from missing) on read, list, message, delete and `/agent/chat`.
+* **Ownership is checked in tool code, not the prompt.** `ToolContext.resolve_resume` filters by
+  session. A model that "smuggles" another session's `resume_id` into a tool call gets
+  `not_found`, and none of that resume's data enters the context (tested).
+* **Untrusted data:**
+  * Resume text is sanitised at extraction, and only grounded profile fields reach the agent.
+  * Job descriptions are never returned by `search_jobs`. In outreach they pass through
+    `strip_injection` before reaching the model.
+  * The system prompt labels the state block and tool results as data.
+  * Tests plant injections in a resume and in a job description, and assert neither reaches the model.
+* Tool arguments are bound SQL parameters (an SQL-injection-shaped `location` is just a string,
+  and tables stay intact; tested).
+* The agent never sends anything: outreach is draft-only, and the model is told it can't contact anyone.
+* **Logs** contain conversation id, a SHA-256 tag of the session (never the token), model,
+  iterations, tool names/latency/ok, tokens and latency. They contain **no message text, resume
+  content, emails or phone numbers** (verified by scanning a demo run's logs).
+
+### Example: database-backed conversation (scripted model, real tools)
+There's no API key yet, so this run used a **scripted stand-in for Gemini's decisions**. Every tool
+executed for real against the dev database (220 jobs) and the uploaded sample resume, and the
+script resolved "the second one" only from the state block the agent provides:
+
+```
+USER: Find remote Python backend jobs for me
+  [tool] iter 1 search_jobs({"query": "python backend APIs", "remote_only": true, "limit": 5}) ok
+         -> 5 job(s); top: #217 Python Developer @ Tidewater Analytics (90.21)
+USER: What am I missing for the second one?
+  [tool] iter 1 get_skill_gap({"job_id": 211}) ok -> required coverage 100.0%, 0 missing required
+USER: Draft a LinkedIn message for that role
+  [tool] iter 1 draft_outreach({"job_id": 211, "tone": "friendly", "message_type": "linkedin"}) ok
+         -> linkedin draft (template, draft_not_sent)
+USER: Compare my gaps for the first and fourth jobs
+  [tool] iter 1 get_skill_gap({"job_id": 217}) ok      <- two function calls in one model step
+  [tool] iter 1 get_skill_gap({"job_id": 208}) ok
+stored rows: 16 (seq 1..16, turns 1..4: user → assistant(call) → tool → assistant)
+```
+
 ## API
 
 Interactive docs at `/docs` (Swagger UI) while the server runs.
@@ -505,7 +667,30 @@ Interactive docs at `/docs` (Swagger UI) while the server runs.
 | GET | `/resumes/{id}/jobs/{job_id}/skill-gap` | Deterministic gap report and learning sequence |
 | DELETE | `/resumes/{id}` | Hard delete: text, profile, embedding, snapshots (204) |
 
-All `/resumes/*` routes require `X-Session-ID`.
+| POST | `/agent/conversations` | Create (optional `resume_id`, `title`) → 201 |
+| GET | `/agent/conversations` | This session's conversations (newest first, message counts) |
+| GET | `/agent/conversations/{id}` | Conversation + ordered messages (user/assistant text, tool records; never raw model payloads). Returns **only the latest 200 messages**; use `/messages` for older ones |
+| GET | `/agent/conversations/{id}/messages` | Paginated access to the full history: `limit` (1–500, default 100), `before_seq` (messages with a lower `seq`) |
+| DELETE | `/agent/conversations/{id}` | Cascades messages and searches → 204 |
+| POST | `/agent/conversations/{id}/messages` | `{message, resume_id?}` → `AgentReply`; 409 if a reply is in progress; 503 `llm_unavailable` without a key |
+| POST | `/agent/chat` | `{message, conversation_id?, resume_id?}`: continues or starts a conversation. A new conversation is created only after resume ownership and model availability are checked, and is removed again if the turn then fails (409, internal error), so failed requests leave no empty conversations |
+
+`AgentReply` = `conversation_id`, `message_id`, `assistant_message`, `tool_calls[]`
+(name, args, ok, error, summary, latency_ms, iteration), `referenced_jobs[]`, `tool_results[]`,
+`iterations`, `stopped_reason` (`final_answer` \| `iteration_limit` \| `model_error`), `model`,
+`usage` (tokens), `latency_ms`. Hidden reasoning is never returned: thought parts are dropped,
+and only observable tool activity is shown.
+
+All `/resumes/*` and `/agent/*` routes require `X-Session-ID`.
+
+```bash
+# example (needs GEMINI_API_KEY)
+SID=demo-0123456789abcdef
+CID=$(curl -s -X POST localhost:8000/agent/conversations -H "X-Session-ID: $SID" \
+      -H 'Content-Type: application/json' -d '{"resume_id": "<resume uuid>"}' | jq -r .id)
+curl -s -X POST localhost:8000/agent/conversations/$CID/messages -H "X-Session-ID: $SID" \
+     -H 'Content-Type: application/json' -d '{"message": "Find remote Python backend jobs"}'
+```
 
 Every result returns `match_score`; `components.{skills,semantic,experience,recency,salary}` with
 `score`, `status`, `weight` and `contribution`; `matched_skills`; `missing_required_skills`;
@@ -532,15 +717,111 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # Wi
 
 Full `docker compose up --build` (backend + frontend) arrives in Phase 7.
 
+## Gemini quotas, retries and timeouts
+
+All Gemini calls (`llm_service`, `embedding_service`) go through **one** retry policy,
+`services/gemini_retry.py`. The SDK's own retries are off (`HttpOptions.retry_options=None`),
+so requests are never multiplied by two stacked retry loops.
+
+| Situation | Behaviour |
+|---|---|
+| 429, 500, 502, 503 | Retried up to `LLM_MAX_ATTEMPTS` (3) / `EMBEDDING_MAX_ATTEMPTS` (4) |
+| Server says how long to wait (`google.rpc.RetryInfo.retryDelay` in the error body, or a `Retry-After` header) | That delay is used |
+| Server delay > `GEMINI_MAX_RETRY_WAIT_S` (60 s) | **Fail fast** with `retry_after` set, instead of blocking a request for minutes |
+| No server delay | Backoff 1, 2, 4, 8 s, plus 0–25 % jitter |
+| 504 DEADLINE_EXCEEDED | Retried at most `GEMINI_MAX_504_RETRIES` (1) time. The deadline is our own timeout (the SDK sends `LLM_TIMEOUT_S` as `X-Server-Timeout`), so repeating the same call usually times out again. The default timeout is **120 s** (it was 60 s, which produced 504s on structured extraction) |
+| Network timeout or connection error | Transient, so retried with backoff |
+| Other 4xx (bad key, unknown model, invalid request), unexpected exceptions | **Permanent**: no retry, `transient=False` |
+
+Every failure surfaces as `LLMError` / `EmbeddingError` (both are `GeminiError`) with `code`,
+`transient` and `retry_after`. The app reports the cause wherever it absorbs failures:
+* `resumes.extraction_meta.error_code` / `error_transient`;
+* `AgentReply.model_error = {"code", "transient"}`;
+* tool `error_kind = "model_unavailable"` (transient) vs `"model_error"`.
+
+**A configured model that fails is still reported as failed.** There is never a silent
+rule-based fallback.
+
+**Embedding pacing.** `EMBEDDING_MAX_TEXTS_PER_MINUTE` (default **90**, `0` disables) is a
+client-side sliding-window limiter, applied before every attempt. Batches are capped at that
+budget.
+> The 90/min default is an **assumption based on observed behaviour**, not a documented Gemini
+> limit. On the free tier this project hit `429 embed_content_free_tier_requests` after two
+> batches of 50, which suggests each text in a batched `embed_content` call counts as one request
+> against a 100/min quota. Quotas differ by project and tier (AI Studio shows yours). Set the value
+> to your real quota minus some headroom. The limiter is per process.
+
+**Partial progress is kept.** If batch *k* fails, `EmbeddingError.completed` carries the vectors
+from batches 1…*k*-1, and ingestion stores them. Only the failed and unprocessed jobs stay pending,
+and re-running ingestion embeds **only** those: unchanged jobs that already have vectors are
+skipped. `python -m scripts.seed` stops calling the API after the first embedding failure,
+stores the remaining jobs with embeddings pending, and tells you to re-run it later.
+
 ## Testing
 
 ```bash
 cd backend
-.venv/Scripts/python -m pytest            # 184 tests, real Postgres, no network
-.venv/Scripts/python -m pytest -m live -s # live Gemini tests (needs GEMINI_API_KEY)
+# Deterministic suite: real Postgres + pgvector, no Gemini, no network. Live tests are deselected.
+.venv/Scripts/python -m pytest
+
+# Live Gemini checks (needs GEMINI_API_KEY in ../.env). -rs prints every skip reason.
+.venv/Scripts/python -m pytest -m live -rs -s
+
+# One live check at a time
+.venv/Scripts/python -m pytest -m live -rs -s tests/test_live_gemini.py::test_live_embedding_smoke
+.venv/Scripts/python -m pytest -m live -rs -s tests/test_live_gemini.py::test_live_resume_extraction
+
+# Force fresh job embeddings instead of the cache (~220 embedding texts, paced: ~3 min at 90/min)
+LIVE_REFRESH_EMBEDDINGS=1 .venv/Scripts/python -m pytest -m live -rs -s          # bash
+$env:LIVE_REFRESH_EMBEDDINGS="1"; .venv/Scripts/python -m pytest -m live -rs -s  # PowerShell
 ```
 
+**Live checks are independent of each other:**
+
+| Test | Gemini usage | Verifies |
+|---|---|---|
+| `test_live_embedding_smoke` | 4 embedding texts | 768 dims, unit norm, the relevant document is closest |
+| `test_live_semantic_relevance` | job index + 8 query embeddings | Precision@5 against `data/eval/semantic_queries.json` |
+| `test_live_resume_extraction` | 3 extraction calls (shared per session) | schema, grounding invariants, no invented experience for the new grad, no contact details |
+| `test_live_match_explanations` | job index + 1 resume embedding + 1 call | real explanations; scores unchanged by the LLM |
+| `test_live_multi_turn_agent` | ~10 chat calls, **no embedding calls** | function calling, "the second one" resolution, outreach on the same job. Uses the 220 real job rows with embeddings left pending/NULL and the embedding service unconfigured for its client, so `search_jobs` runs in keyword/filter (lexical) mode. Semantic retrieval isn't exercised here; the report's `limitations` field says so |
+
+**Real-embedding cache (live tests only).** The 220 synthetic *job* vectors are genuine Gemini
+outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitignored):
+* **Key:** `model|dimensions|sha256(exact embedded text)`.
+* **Writes are atomic** (temp file + `os.replace`).
+* **Every vector is validated on load** (length, finite values, unit norm), and invalid entries
+  are dropped. A corrupted file is renamed `*.corrupt-<ts>` and rebuilt.
+* **Only job texts are cached.** The cache refuses anything not in the job-embedding format, so
+  resume embeddings, queries and personal data are never stored.
+* Each report states `job_embedding_source: {from_cache, from_gemini, refresh_requested}`. Query
+  and resume embeddings are always fresh API calls.
+* Every live test starts from an empty database (asserted) and re-ingests from the cache, so no
+  database state is shared between tests.
+* **Session-wide prefetch gate** (`JOB_INDEX_GATE` in `tests/live_support.py`): the first
+  *transient* failure of the 220-job prefetch (429/503/504/timeout) is remembered for the rest of
+  the pytest session. Later tests needing the job index skip immediately with the **original**
+  reason, without re-running the prefetch or spending quota again. Permanent errors are never
+  remembered; they fail every time. Live checks that don't need the job index (embedding smoke,
+  resume extraction, agent) are unaffected. The gate resets with each new pytest session, and the
+  cache keeps every vector that did succeed.
+
+**Reading live results:**
+* `PASSED`: real Gemini calls succeeded and the assertions held.
+* `SKIPPED  NOT VERIFIED: Gemini <step> quota exceeded (429)` / `temporarily unavailable (503)` /
+  `deadline exceeded (504)` / `network timeout`: a **transient external** failure that persisted
+  after retries. The feature was **not verified** in that run. Re-run later, or lower
+  `EMBEDDING_MAX_TEXTS_PER_MINUTE` if you keep seeing 429s. A skip is never a pass.
+* `SKIPPED  GEMINI_API_KEY not configured`: no key.
+* `FAILED`: everything else, including an invalid API key (400/401/403), an unknown model (404),
+  500/502, malformed or schema-invalid output, and application bugs. These are never turned into skips.
+
 * Tests recreate a `career_test` database from the Alembic migrations each run.
+* **The deterministic suite cannot reach Gemini.** An autouse fixture
+  (`_no_gemini_outside_live_tests` in `tests/conftest.py`) blanks `gemini_api_key` and resets the
+  cached Gemini clients for every test **not** marked `live`, even when `../.env` holds a real key.
+  `monkeypatch` restores everything afterwards. Tests that need a configured-looking client use a
+  dummy key and never make a call.
 * Test doubles are injected through FastAPI dependency overrides and never wired into the app:
   * a deterministic feature-hashing embedder;
   * a scripted `FakeLLM`, which can return a fixed profile, "obey" a prompt injection, or fail;
@@ -551,15 +832,31 @@ cd backend
 * **Live extraction test:** runs Gemini on the three sample resumes. It asserts grounding
   invariants (every explicit skill is named, every quote is verbatim, the new grad has no invented
   experience) and records warnings, tokens and latency in `reports/live_extraction.json`.
-  **Not yet run.**
+  **Not yet verified:** no live run has completed under the current code.
+* **Agent tests** use a scripted `FakeLLM.chat()`. Each step can be fixed, a function of what the
+  model was shown (so reference resolution is tested on the real history and state block), or an
+  exception. They cover:
+  * tool selection and follow-up turns;
+  * parallel and sequential calls, and empty results;
+  * missing resume or job, unshown job ids, invalid arguments, unknown tools;
+  * the iteration limit and loop guard, tool crashes, model errors, and the concurrency lease;
+  * persistence and replay after a pool reset;
+  * whole-turn truncation;
+  * cross-session access, resume smuggling, SQL-shaped arguments, and resume and job-description injection.
+* **Live agent test** (`tests/test_live_agent.py`): a real 4-turn Gemini conversation over job rows
+  without embeddings (lexical search, no embedding calls). It asserts that `search_jobs` is called
+  and ran in lexical mode, that "the second one" resolves to the second result's id for
+  `get_skill_gap`, and that `draft_outreach` targets the same job. Transient model failures are
+  classified by `classify_agent_reply` (tested deterministically). Writes `reports/live_agent.json`.
+  **Not yet verified.**
 * **Live semantic test:** ground truth is in `data/eval/semantic_queries.json`, separate from the
   code. The test writes Precision@5, the similarity distribution (for calibrating
-  `SEMANTIC_SIM_FLOOR/CEIL`) and latency to `reports/live_semantic.json`. **Not yet run: no API
-  key configured, so no semantic accuracy is claimed.**
+  `SEMANTIC_SIM_FLOOR/CEIL`) and latency to `reports/live_semantic.json`. **Not yet verified,
+  so no semantic accuracy is claimed.**
 
 ## Known limitations / technical debt
 
-* **Semantic quality is unmeasured** until the live test runs with a key. The calibration
+* **Semantic quality is unmeasured** until the live semantic test completes. The calibration
   defaults (0–1) are neutral placeholders.
 * **Lexical fallback scores are relative** to the best match in each result set, so they can't be
   compared across queries. Templated synthetic descriptions also produce genuine rank ties.
@@ -593,8 +890,29 @@ cd backend
 * **pypdf runs in-process** with size and page caps but no wall-clock timeout; a hostile PDF could
   still consume CPU.
 * **Location preferences are not a ranking signal.** Only a stated remote preference becomes a filter.
-* **Conversations keep their text after resume deletion.** Only the link is removed; Phase 4 will
-  need to scrub any resume quotes stored in messages.
+* **Conversations keep their text after resume deletion.** Only the link is removed (FK `SET NULL`).
+  Stored tool results (skill gaps, drafts) can contain resume-derived facts; deleting the conversation
+  removes them. Scrubbing them automatically on resume deletion is still to do.
+* **The agent is unverified against real Gemini.** Whether `gemini-3.8-flash` accepts the generated
+  declarations, how reliably it resolves references, and real token costs need `pytest -m live`.
+* **The agent requires an API key** (503 without one); there is no non-LLM chat mode.
+* **Sync turns.** A reply runs inside the request (several model and tool round trips) on a
+  threadpool worker. There's no streaming, and no job queue for heavy load.
+* **The job allow-list is strict.** The model may only act on ids from this conversation's searches,
+  or ids the user typed. A UI that wants "ask about this job" must include the id in the message
+  (`#42`), or run a search first.
+* **The context strategy is truncation plus a state block,** not summarisation. Facts from very old
+  turns (other than the latest search and the bound resume) are forgotten after
+  `AGENT_HISTORY_TURNS` turns.
+* **Outreach grounding is lexical.** It catches unsupported skill claims and numbers, but not every
+  possible embellishment (e.g. adjectives like "expert"). The template draft prints canonical
+  lowercase skill names.
+* **Embedding pacing is per process.** Several workers or processes sharing one Gemini project
+  each pace independently, so the combined rate can exceed the quota. A shared limiter (e.g. in
+  Postgres or Redis) would be needed for multi-worker deployments.
+* **The 90 texts/min default is an observed free-tier assumption,** not a documented limit; set
+  `EMBEDDING_MAX_TEXTS_PER_MINUTE` from your project's real quota.
+* **The real-embedding cache is a test utility only.** The application always embeds through the API.
 * **`X-Session-ID` is not authentication.**
 
 ## Project checklist
@@ -602,10 +920,12 @@ cd backend
 - [x] **Phase 0** — environment inspection, docs verification, architecture plan
 - [x] **Phase 1** — FastAPI, Postgres + pgvector, models and migrations, 220-job seed, idempotent ingestion, health check
 - [x] **Phase 2** — vector search, SQL filters, lexical fallback, explainable ranking, `/jobs/search`, `/resumes/{id}/match` interface, 93 tests, benchmark
-  - [ ] Live Gemini semantic test (implemented, waiting on an API key)
+  - [ ] Live Gemini semantic test (implemented; not yet verified against live Gemini)
 - [x] **Phase 3** — upload + PDF/TXT validation, Gemini structured extraction with grounding, rule-based fallback, skill relations, resume embeddings, explained matching, skill gaps, resume CRUD, 184 tests
-  - [ ] Live Gemini extraction/explanation test (implemented, waiting on an API key)
-- [ ] **Phase 4** — career agent: Gemini function calling, 3 tools, persisted memory
+  - [ ] Live Gemini extraction/explanation test (implemented; not yet verified against live Gemini)
+- [x] **Phase 4** — stateful career agent: native Gemini function calling, explicit tool loop, 3 tools over existing services, PostgreSQL history replay with thought signatures, state block, job allow-list, turn lease, 219 tests
+  - [ ] Live Gemini agent test (implemented; not yet verified against live Gemini)
+- [x] **Gemini resilience** — shared retry policy (server retry delay, cap, 504 budget, transient vs permanent), embedding pacing, partial-batch persistence, independent live checks, real-embedding cache for live tests, explicit NOT VERIFIED skips, session-wide prefetch gate, embedding-free agent live test, AFC disabled on all requests, non-live Gemini guard, no empty conversations from failed `/agent/chat`; 295 deterministic tests
 - [ ] **Phase 5** — React + TypeScript + Tailwind frontend
 - [ ] **Phase 6** — evaluation suite (P@5, R@5, NDCG@5), latency/token observability
 - [ ] **Phase 7** — Docker Compose full stack, Render/Railway deployment

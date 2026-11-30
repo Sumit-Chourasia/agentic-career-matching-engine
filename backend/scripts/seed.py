@@ -1,6 +1,6 @@
 """Load data/seed_jobs.json through the real ingestion pipeline.
 
-Idempotent: rerunning skips unchanged jobs, and backfills embeddings for jobs stored
+Idempotent: rerunning skips unchanged jobs, and backfills embeddings only for jobs stored
 without one (e.g. seeded before GEMINI_API_KEY was configured).
 
     python -m scripts.seed
@@ -32,8 +32,12 @@ def main(batch_size: int = 100) -> int:
                 totals[k] = totals.get(k, 0) + v
             if stats.errors:
                 print("invalid records:", [e.model_dump() for e in stats.errors])
-            if stats.embedding_error:
+            if stats.embedding_error and embedder is not None:
                 print("embedding error:", stats.embedding_error)
+                # Don't keep hitting an exhausted quota: store the remaining jobs now and leave
+                # their embeddings pending. Re-running embeds only the pending ones.
+                print("continuing without embeddings; rerun `python -m scripts.seed` later to backfill.")
+                embedder = None
     print("seed totals:", totals)
     return 0 if totals.get("invalid", 0) == 0 else 1
 

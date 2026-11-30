@@ -133,8 +133,14 @@ def ingest_jobs(db: Session, raw_jobs: list[dict], embedder: Embedder | None) ->
                 p.vector = v
             stats.embedded = len(to_embed)
         except EmbeddingError as exc:
+            # Keep the batches that succeeded before the failure (they were paid for); only
+            # the failed / unprocessed jobs stay pending for a later re-ingest.
+            for p, v in zip(to_embed, exc.completed, strict=False):
+                p.vector = v
+            stats.embedded = len(exc.completed)
             stats.embedding_error = str(exc)
-            log.error("embedding failed during ingest", extra={"fields": {"n": len(to_embed), "error": str(exc)}})
+            log.error("embedding failed during ingest", extra={"fields": {
+                "n": len(to_embed), "kept": len(exc.completed), "code": exc.code, "transient": exc.transient}})
     stats.embedding_pending = sum(1 for p in to_embed if p.vector is None)
 
     # --- single write transaction ---

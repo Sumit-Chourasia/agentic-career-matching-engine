@@ -33,7 +33,18 @@ class Settings(BaseSettings):
     gemini_embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
     embedding_batch_size: int = 50
-    llm_timeout_s: float = 60.0
+    # Client-side pacing of embedding TEXTS per minute (0 disables). The default 90 is an
+    # ASSUMPTION from observed free-tier behaviour (429 after 100 texts in a minute, quota
+    # "embed_content_free_tier_requests"); it is not a documented universal Gemini limit.
+    # Set it to your project's actual quota (AI Studio shows it) minus some headroom.
+    embedding_max_texts_per_minute: int = 90
+    embedding_max_attempts: int = 4
+    # Sent to the server as X-Server-Timeout, i.e. it is also the server-side deadline.
+    # 60 s produced 504 DEADLINE_EXCEEDED for structured extraction; docs advise a longer one.
+    llm_timeout_s: float = 120.0
+    llm_max_attempts: int = 3
+    gemini_max_retry_wait_s: float = 60.0  # cap on one server-requested retry delay
+    gemini_max_504_retries: int = 1
 
     cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173"]
@@ -64,6 +75,13 @@ class Settings(BaseSettings):
     # hnsw.ef_search. Measured (scripts/bench_retrieval.py, 20k jobs): at 200 the planner
     # sometimes switched from HNSW (~3 ms) to an exact scan (~110 ms); 100 stayed on HNSW.
     search_candidate_pool: int = 100
+
+    # --- Career agent ---
+    agent_max_iterations: int = 5  # model calls that may request tools, per user message
+    agent_max_calls_per_step: int = 5  # parallel function calls accepted from one model turn
+    agent_history_turns: int = 8  # most recent user turns replayed in full to the model
+    agent_turn_lock_seconds: int = 180  # one in-flight reply per conversation (lease)
+    agent_max_message_chars: int = 4000
 
     @field_validator("cors_origins", mode="before")
     @classmethod

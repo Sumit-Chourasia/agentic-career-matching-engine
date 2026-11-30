@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import health, jobs, resumes, search
+from app.api.routes import agent, health, jobs, resumes, search
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.models.job import EMBEDDING_DIM
@@ -54,3 +54,4 @@ app.include_router(health.router)
 app.include_router(search.router)  # before jobs: keeps /jobs/search distinct from /jobs/{job_id}
 app.include_router(jobs.router)
 app.include_router(resumes.router)
+app.include_router(agent.router)

@@ -39,7 +39,8 @@ def run_extraction(db: Session, resume: Resume, llm: LLMClient | None) -> Resume
         resume.extraction_status = "failed"
         resume.extraction_error = str(exc)[:1000]
         resume.structured_profile = None
-        meta.update(method="llm", model=getattr(llm, "model_name", None))
+        meta.update(method="llm", model=getattr(llm, "model_name", None),
+                    error_code=exc.code, error_transient=exc.transient)
         resume.extraction_meta = meta
         db.commit()
         log.warning("resume extraction failed", extra={"fields": {"resume_id": str(resume.id), "error": str(exc)[:200]}})

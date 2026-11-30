@@ -21,19 +21,19 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, TypeVar
 
 from google import genai
-from google.genai import errors as genai_errors
 from google.genai import types
 from pydantic import BaseModel, ValidationError
 
 from app.core.config import get_settings
+from app.services.gemini_retry import GeminiError, RetryPolicy, call_with_retries
 
 log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
-_RETRYABLE = {429, 500, 502, 503, 504}
 
 
-class LLMError(RuntimeError):
-    """The model could not produce a valid result after bounded retries."""
+class LLMError(GeminiError):
+    """The model could not produce a valid result after bounded retries.
+    `transient` is True only for quota/availability/timeout failures (429, 5xx, network)."""
 
 
 @dataclass
@@ -64,16 +64,37 @@ class StructuredResult:
     warnings: list[str] = field(default_factory=list)
 
 
+@dataclass
+class ChatResult:
+    """One model step. `content` is the model's Content exactly as returned (including thought
+    signatures) -- it must be replayed verbatim on the next request."""
+
+    content: types.Content
+    function_calls: list[types.FunctionCall]
+    text: str  # visible text only; thought parts are never surfaced
+    usage: Usage
+    finish_reason: str | None = None
+
+
+def chat_result(content: types.Content, usage: Usage, finish_reason: str | None = None) -> ChatResult:
+    parts = content.parts or []
+    calls = [p.function_call for p in parts if p.function_call is not None]
+    text = "".join(p.text for p in parts if p.text and not p.thought)
+    return ChatResult(content, calls, text.strip(), usage, finish_reason)
+
+
 class LLMClient(Protocol):
     model_name: str
 
     def generate_structured(self, *, system: str, prompt: str, schema: type[T], temperature: float = 0.1) -> StructuredResult: ...
 
+    def chat(self, *, system: str, contents: list[types.Content], tools: list[types.Tool], allow_tools: bool = True) -> ChatResult: ...
+
 
 class GeminiLLM:
-    def __init__(self, api_key: str, model: str, timeout_s: float, max_attempts: int = 3):
+    def __init__(self, api_key: str, model: str, timeout_s: float, max_attempts: int = 3, *, policy: RetryPolicy | None = None):
         self.model_name = model
-        self.max_attempts = max_attempts
+        self.policy = policy or RetryPolicy(max_attempts=max_attempts)
         self._client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_s * 1000)))
 
     def _call(self, system: str, contents: list[types.Content], schema: type[BaseModel], temperature: float) -> tuple[str, Usage]:
@@ -83,41 +104,59 @@ class GeminiLLM:
             response_mime_type="application/json",
             response_json_schema=schema.model_json_schema(),
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
+            # The SDK enables automatic function calling whenever this is unset. No tools are
+            # passed here, but the application owns all tool execution, so disable it explicitly.
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
         )
-        for attempt in range(1, self.max_attempts + 1):
-            started = time.perf_counter()
-            try:
-                resp = self._client.models.generate_content(model=self.model_name, contents=contents, config=config)
-            except genai_errors.APIError as exc:
-                if exc.code in _RETRYABLE and attempt < self.max_attempts:
-                    sleep = 2 ** (attempt - 1)
-                    log.warning("llm retry", extra={"fields": {"code": exc.code, "attempt": attempt, "sleep_s": sleep}})
-                    time.sleep(sleep)
-                    continue
-                raise LLMError(f"Gemini request failed ({exc.code}): {exc.message}") from exc
-            except Exception as exc:  # timeouts / network
-                if attempt < self.max_attempts:
-                    time.sleep(2 ** (attempt - 1))
-                    continue
-                raise LLMError(f"Gemini request failed: {type(exc).__name__}: {exc}") from exc
+        resp, usage = self._generate(contents, config)
+        text = resp.text
+        if not text:
+            reason = resp.candidates[0].finish_reason if resp.candidates else "no candidates"
+            raise LLMError(f"empty response (finish_reason={reason})")
+        return text, usage
 
-            um = resp.usage_metadata
-            usage = Usage(
-                prompt_tokens=(um.prompt_token_count or 0) if um else 0,
-                completion_tokens=(um.candidates_token_count or 0) if um else 0,
-                thinking_tokens=(um.thoughts_token_count or 0) if um else 0,
-                total_tokens=(um.total_token_count or 0) if um else 0,
-                calls=1,
-                latency_ms=(time.perf_counter() - started) * 1000,
-            )
-            if resp.prompt_feedback and resp.prompt_feedback.block_reason:
-                raise LLMError(f"prompt blocked: {resp.prompt_feedback.block_reason}")
-            text = resp.text
-            if not text:
-                reason = resp.candidates[0].finish_reason if resp.candidates else "no candidates"
-                raise LLMError(f"empty response (finish_reason={reason})")
-            return text, usage
-        raise LLMError("unreachable")
+    def chat(
+        self, *, system: str, contents: list[types.Content], tools: list[types.Tool], allow_tools: bool = True
+    ) -> ChatResult:
+        """One model step with native function calling. The caller owns the tool loop:
+        automatic function calling is disabled, so the SDK never executes anything itself."""
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            tools=tools,
+            tool_config=types.ToolConfig(
+                function_calling_config=types.FunctionCallingConfig(
+                    mode=types.FunctionCallingConfigMode.AUTO if allow_tools else types.FunctionCallingConfigMode.NONE
+                )
+            ),
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW),
+        )
+        resp, usage = self._generate(contents, config)
+        cand = resp.candidates[0] if resp.candidates else None
+        if cand is None or cand.content is None or not cand.content.parts:
+            reason = cand.finish_reason if cand else "no candidates"
+            raise LLMError(f"empty response (finish_reason={reason})")
+        return chat_result(cand.content, usage, str(cand.finish_reason) if cand.finish_reason else None)
+
+    def _generate(self, contents: list[types.Content], config: types.GenerateContentConfig):  # noqa: ANN202
+        """generate_content with the shared retry policy (services/gemini_retry.py)."""
+        started = time.perf_counter()
+        resp = call_with_retries(
+            lambda: self._client.models.generate_content(model=self.model_name, contents=contents, config=config),
+            policy=self.policy, error_cls=LLMError, op="request",
+        )
+        um = resp.usage_metadata
+        usage = Usage(
+            prompt_tokens=(um.prompt_token_count or 0) if um else 0,
+            completion_tokens=(um.candidates_token_count or 0) if um else 0,
+            thinking_tokens=(um.thoughts_token_count or 0) if um else 0,
+            total_tokens=(um.total_token_count or 0) if um else 0,
+            calls=1,
+            latency_ms=(time.perf_counter() - started) * 1000,
+        )
+        if resp.prompt_feedback and resp.prompt_feedback.block_reason:
+            raise LLMError(f"prompt blocked: {resp.prompt_feedback.block_reason}")
+        return resp, usage
 
     def generate_structured(self, *, system: str, prompt: str, schema: type[T], temperature: float = 0.1) -> StructuredResult:
         contents = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
@@ -165,5 +204,6 @@ def get_llm() -> LLMClient | None:
     if not s.gemini_api_key:
         return None
     if _llm is None:
-        _llm = GeminiLLM(s.gemini_api_key, s.gemini_chat_model, s.llm_timeout_s)
+        _llm = GeminiLLM(s.gemini_api_key, s.gemini_chat_model, s.llm_timeout_s, policy=RetryPolicy(
+            max_attempts=s.llm_max_attempts, max_wait_s=s.gemini_max_retry_wait_s, max_504_retries=s.gemini_max_504_retries))
     return _llm

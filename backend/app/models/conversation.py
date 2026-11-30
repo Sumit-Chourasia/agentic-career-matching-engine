@@ -17,6 +17,10 @@ class Conversation(Base):
     resume_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("resumes.id", ondelete="SET NULL")
     )
+    title: Mapped[str | None] = mapped_column(String(200))
+    # Short lease taken while a reply is being generated: one in-flight turn per conversation.
+    # A lease (not a held DB lock) so no transaction stays open across slow LLM calls.
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -40,6 +44,9 @@ class Message(Base):
     )
     # Monotonic order within a conversation; created_at alone can tie within one request.
     seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    # User-turn number: every row produced while answering one user message shares it, so
+    # history can be truncated by whole turns (never splitting a call from its result).
+    turn: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str | None] = mapped_column(Text)
     # Tool calls requested by the model / tool results ({name, args, result, ok, ms}).
@@ -47,6 +54,8 @@ class Message(Base):
     # Exact Gemini Content parts as returned by the model, replayed verbatim on the next
     # turn so Gemini 3 thought signatures survive (dropping them -> HTTP 400).
     model_parts: Mapped[list | None] = mapped_column(JSONB)
+    # {model, usage{...}, latency_ms, iteration, finish_reason} -- observability, never content.
+    meta: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -114,3 +114,67 @@ def test_get_llm_is_none_without_key(monkeypatch):
 
     monkeypatch.setattr(get_settings(), "gemini_api_key", None)
     assert llm_service.get_llm() is None
+
+
+# ------------------------------------------------------------------ chat (function calling)
+from google.genai import types  # noqa: E402
+
+from app.agents.tool_registry import default_registry  # noqa: E402
+
+
+def chat_resp(*parts):
+    usage = SimpleNamespace(prompt_token_count=300, candidates_token_count=40, thoughts_token_count=10, total_token_count=350)
+    content = types.Content(role="model", parts=list(parts))
+    return SimpleNamespace(text=None, usage_metadata=usage, prompt_feedback=None,
+                           candidates=[SimpleNamespace(content=content, finish_reason="STOP")])
+
+
+class RecordingModels(StubModels):
+    def generate_content(self, *, model, contents, config):
+        self.configs = getattr(self, "configs", []) + [config]
+        return super().generate_content(model=model, contents=contents, config=config)
+
+
+def test_chat_function_call_round_trip(make_llm, monkeypatch):
+    call_part = types.Part(function_call=types.FunctionCall(id="c1", name="search_jobs", args={"query": "python"}),
+                           thought_signature=b"opaque")
+    thought = types.Part(text="internal reasoning", thought=True)
+    llm, _ = make_llm([])
+    stub = RecordingModels([api_error(503), chat_resp(thought, call_part), chat_resp(types.Part(text="Final answer."))])
+    llm._client = SimpleNamespace(models=stub)
+    tools = default_registry().gemini_tools()
+    contents = [types.Content(role="user", parts=[types.Part(text="find python jobs")])]
+
+    step = llm.chat(system="sys", contents=contents, tools=tools)
+    assert [c.name for c in step.function_calls] == ["search_jobs"] and step.text == ""  # thought text never surfaced
+    assert step.content.parts[1].thought_signature == b"opaque"  # returned verbatim for replay
+    cfg = stub.configs[-1]
+    assert cfg.automatic_function_calling.disable is True
+    assert cfg.tool_config.function_calling_config.mode == types.FunctionCallingConfigMode.AUTO
+    assert [d.name for d in cfg.tools[0].function_declarations] == ["search_jobs", "get_skill_gap", "draft_outreach"]
+    assert len(stub.calls) == 2  # 503 retried once
+
+    final = llm.chat(system="sys", contents=contents, tools=tools, allow_tools=False)
+    assert final.text == "Final answer." and final.function_calls == []
+    assert stub.configs[-1].tool_config.function_calling_config.mode == types.FunctionCallingConfigMode.NONE
+
+
+def test_chat_empty_candidate_raises(make_llm):
+    llm, _ = make_llm([SimpleNamespace(text=None, usage_metadata=None, prompt_feedback=None, candidates=[])])
+    with pytest.raises(LLMError, match="empty response"):
+        llm.chat(system="s", contents=[], tools=[])
+
+
+def test_structured_output_requests_disable_afc(make_llm):
+    """generate_structured (extraction, explanations, outreach) must not leave the SDK's automatic
+    function calling enabled: the application owns all tool execution."""
+    from google.genai import _extra_utils
+
+    llm, _ = make_llm([])
+    stub = RecordingModels([resp('{"answer": "ok", "count": 1}')])
+    llm._client = SimpleNamespace(models=stub)
+    llm.generate_structured(system="s", prompt="p", schema=Out)
+    cfg = stub.configs[-1]
+    assert cfg.automatic_function_calling is not None and cfg.automatic_function_calling.disable is True
+    assert _extra_utils.should_disable_afc(cfg) is True  # the SDK's own decision agrees
+    assert cfg.response_mime_type == "application/json"  # structured output itself unchanged
