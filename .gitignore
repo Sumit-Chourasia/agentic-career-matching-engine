@@ -7,3 +7,5 @@ node_modules/
 dist/
 backend/reports/*.json
 backend/.cache/
+.env.local
+.env.*.local

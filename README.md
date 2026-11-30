@@ -4,9 +4,10 @@ An AI career platform: upload a resume, get it parsed into a structured profile,
 hybrid (semantic + SQL) retrieval, see a transparent match score for every job, and talk to a
 stateful agent that can search, analyse skill gaps and draft outreach.
 
-> **Status: Phase 4 of 7 complete.** Backend, database, ingestion, hybrid retrieval, ranking,
-> resume intelligence and the stateful career agent (native Gemini function calling, three tools,
-> PostgreSQL-persisted conversations) are implemented and tested. The frontend, evaluation and
+> **Status: backend complete through Phase 5A.1; frontend foundation (Phase 5B.1) in place.**
+> Backend, database, ingestion, hybrid retrieval, ranking, resume intelligence and the stateful
+> career agent are implemented and tested. The React frontend currently has its foundation: API
+> client, session handling, live backend status and an app shell. Product screens, evaluation and
 > deployment are still to come — sections for them below are marked *planned*.
 >
 > **No live Gemini check has passed yet.** A key is configured in development. Earlier live runs
@@ -28,6 +29,7 @@ stateful agent that can search, analyse skill gaps and draft outreach.
 - [Resume intelligence](#resume-intelligence)
 - [Career agent](#career-agent)
 - [Gemini quotas, retries and timeouts](#gemini-quotas-retries-and-timeouts)
+- [Frontend](#frontend)
 - [API](#api)
 - [Local setup](#local-setup)
 - [Testing](#testing)
@@ -763,7 +765,8 @@ Prerequisites: Docker Desktop, Python 3.12+.
 cp .env.example .env                  # add GEMINI_API_KEY for semantic search (optional)
 docker compose up -d db               # Postgres 17 + pgvector on localhost:5433
 cd backend
-python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # Windows path; bin/ on Unix
+python -m venv .venv
+.venv/Scripts/pip install -r requirements-dev.txt   # Windows path; bin/ on Unix
 .venv/Scripts/alembic upgrade head
 .venv/Scripts/python -m scripts.seed  # 220 synthetic jobs; rerun after adding a key to backfill embeddings
 .venv/Scripts/uvicorn app.main:app --reload
@@ -810,6 +813,102 @@ from batches 1…*k*-1, and ingestion stores them. Only the failed and unprocess
 and re-running ingestion embeds **only** those: unchanged jobs that already have vectors are
 skipped. `python -m scripts.seed` stops calling the API after the first embedding failure,
 stores the remaining jobs with embeddings pending, and tells you to re-run it later.
+
+## Frontend
+
+`frontend/` contains a React 19 + TypeScript (strict) + Vite 8 app, styled with Tailwind CSS v4.
+It talks **only** to the FastAPI backend: no API keys or secrets exist in the browser, and only
+`VITE_*` variables are bundled.
+
+**Phase 5B.1 (foundation) contains:** the API client, generated API types, session handling,
+TanStack Query setup, live backend status, and a minimal routed shell. Product screens (resume
+upload, job discovery, matching, assistant) arrive in later phases. The dashboard page says so and
+shows only live backend status, with no sample data.
+
+```
+frontend/src/
+  api/         client.ts (the single HTTP client), errors.ts (ApiError), config.ts (VITE_API_BASE_URL),
+               health.ts, types.ts (aliases onto generated types), generated/schema.d.ts (do not edit)
+  session/     sessionId.ts (generation/validation), sessionStore.ts (localStorage), SessionProvider.tsx
+  app/         queryClient.ts, router.tsx, AppProviders.tsx
+  features/    health/ (useHealth, HealthStatus), session/ (SessionDialog)
+  layouts/     AppShell.tsx        pages/  HomePage, NotFoundPage, RouteErrorPage
+  test/        MSW server, setup, render helpers
+```
+
+**Key decisions:**
+* **One HTTP client** (`api/client.ts`):
+  * Base URL from `VITE_API_BASE_URL` (validated with Zod). `X-Session-ID` is attached unless a
+    call opts out (only public `/health` does).
+  * JSON bodies set `Content-Type`. `FormData` bodies don't, so the browser writes the multipart
+    boundary.
+  * Every attempt has an `AbortController` timeout (15 s default, 30 s search, 300 s for resume
+    processing, AI matching and agent turns), and caller `AbortSignal`s are honoured.
+  * Errors are normalised from the backend's documented shapes into one `ApiError`
+    (`kind`, `status`, `code`, `message`, `fieldErrors`, `requestId` from `X-Request-ID`).
+* **Retries in exactly one place:** the client retries **GET only**, on network errors, timeouts
+  or 5xx, up to 2 retries (400 ms / 1.2 s). POST and DELETE are never retried (an upload or agent
+  message isn't idempotent). TanStack Query's own retries are off for queries and mutations.
+* **Types come from the backend's OpenAPI**, never hand-written: `types.ts` only aliases
+  `components["schemas"][...]`.
+* **Health:** the backend returns the same `HealthResponse` body with HTTP 200 *or* 503
+  (database down). The UI distinguishes:
+  * backend unreachable;
+  * backend reachable but database unavailable;
+  * pgvector missing;
+  * AI not configured (`llm_configured: false`), shown as a configuration state, **not** an outage.
+
+  It also shows the last successful check time. No LLM call is made to check the key.
+* **Server state** lives in TanStack Query (staleTime 30 s, health refreshed every 30 s).
+  Session-scoped query keys start with `["session", sessionId, …]`.
+
+### Session key and its limits
+* On first visit the browser generates **32 random bytes with `crypto.getRandomValues`**, encoded
+  as 43-character unpadded base64url. That matches the backend's `^[A-Za-z0-9_-]{16,64}$`, which
+  a test checks.
+* The key is stored in `localStorage` (`career-agent.session.v1`), so a refresh keeps access to your
+  resumes and conversations. It's sent only in the `X-Session-ID` header, never in URLs, and never
+  logged.
+* The **Session** dialog shows the key masked. It can copy it (to continue in another browser),
+  import a key (validated), or start a new session (with confirmation).
+* **Every session change clears the TanStack Query cache**, so data from one session can't appear
+  under another.
+* **This is not authentication.** The key is a bearer secret: anyone who has it (for example via
+  XSS, a shared browser or a copied key) can read that session's data. There is no password, no
+  account and no recovery if the key is lost. If storage is blocked, the key lasts only for the
+  tab. Sessions aren't synchronised across tabs that switch keys independently.
+
+### Setup and commands
+Prerequisites: **Node ≥ 22.12** (developed on Node 24.11 / npm 11.6), and the backend running on
+`http://localhost:8000` (see [Local setup](#local-setup)).
+
+```bash
+cd frontend
+npm install
+cp .env.example .env.local        # optional; default VITE_API_BASE_URL=http://localhost:8000
+npm run dev                       # http://localhost:5173 (the origin the backend's CORS allows)
+npm run typecheck                 # tsc -b, strict
+npm test                          # Vitest + React Testing Library + MSW (no network)
+npm run build                     # typecheck + production build into frontend/dist
+npm run preview                   # serves the build on :5173
+npm run gen:api                   # regenerate src/api/generated/schema.d.ts (backend must be running)
+```
+
+* **Environment:** `VITE_API_BASE_URL` (default `http://localhost:8000`). The frontend's origin must
+  be listed in the backend's `CORS_ORIGINS` (`http://localhost:5173` by default). `.env`,
+  `.env.local` and `.env.*.local` are git-ignored.
+* **API types:** `npm run gen:api` runs `openapi-typescript` against
+  `http://localhost:8000/openapi.json`. Regenerate after any backend API change and commit the
+  result. For another URL run `npx openapi-typescript <url>/openapi.json -o src/api/generated/schema.d.ts`.
+  The generated file is never edited by hand.
+* **TypeScript is pinned to 5.9** because `openapi-typescript` 7 requires `typescript ^5.x`.
+
+### Frontend tests
+* MSW intercepts all HTTP in tests. Unhandled requests **fail** the test
+  (`onUnhandledFrame: "error"`), so nothing reaches a real network.
+* Fixtures are typed against the generated schema.
+* The API client tests run in Vitest's `node` environment: the client is DOM-free, and jsdom's
+  `FormData` isn't compatible with Node's `fetch`. Component tests run in jsdom.
 
 ## Testing
 
@@ -981,6 +1080,7 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
   - [ ] Live Gemini agent test (implemented; not yet verified against live Gemini)
 - [x] **Gemini resilience** — shared retry policy (server retry delay, cap, 504 budget, transient vs permanent), embedding pacing, partial-batch persistence, independent live checks, real-embedding cache for live tests, explicit NOT VERIFIED skips, session-wide prefetch gate, embedding-free agent live test, AFC disabled on all requests, non-live Gemini guard, no empty conversations from failed `/agent/chat`; 295 deterministic tests
 - [x] **Phase 5A.1 API readiness** — standalone outreach endpoint, single-job match endpoint (search-consistent), typed OpenAPI with documented errors and accurate session header, CORS exposes X-Request-ID (also on 500s); 316 deterministic tests
-- [ ] **Phase 5** — React + TypeScript + Tailwind frontend
+- [x] **Phase 5B.1 Frontend foundation** — Vite + React 19 + strict TS + Tailwind v4, generated OpenAPI types, single API client (session header, timeouts, GET-only retries, typed errors), session store/provider with cache clearing, TanStack Query, live health status, app shell; 43 frontend tests
+- [ ] **Phase 5B.2+** — product screens (resumes, job discovery, matching, assistant)
 - [ ] **Phase 6** — evaluation suite (P@5, R@5, NDCG@5), latency/token observability
 - [ ] **Phase 7** — Docker Compose full stack, Render/Railway deployment
