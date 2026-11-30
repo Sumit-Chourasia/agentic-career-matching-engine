@@ -1,0 +1,14 @@
+{
+  "description": "Ground truth for the live semantic-relevance test. A retrieved job is relevant when its title contains one of the listed role families. Judged from the seed dataset's role labels, independent of the retrieval implementation. Queries deliberately avoid repeating the role title verbatim so they test meaning, not keyword overlap.",
+  "k": 5,
+  "queries": [
+    {"query": "training and deploying deep learning models with PyTorch, monitoring model drift", "relevant_roles": ["Machine Learning Engineer", "AI Engineer"]},
+    {"query": "infrastructure as code, Kubernetes clusters, CI/CD pipelines and on-call reliability", "relevant_roles": ["DevOps Engineer", "Cloud Engineer"]},
+    {"query": "building accessible user interfaces in React and TypeScript from Figma designs", "relevant_roles": ["Frontend Engineer", "Full Stack Engineer"]},
+    {"query": "batch and streaming data pipelines feeding the analytics warehouse with Airflow and Spark", "relevant_roles": ["Data Engineer"]},
+    {"query": "retrieval-augmented generation over documents with LLM evaluation and tool-calling agents", "relevant_roles": ["AI Engineer"]},
+    {"query": "Spring Boot microservices processing high transaction volumes with JPA and Kafka", "relevant_roles": ["Java Developer", "Backend Engineer", "Software Engineer"]},
+    {"query": "designing multi-account cloud landing zones, VPC networking and disaster recovery", "relevant_roles": ["Cloud Engineer", "DevOps Engineer"]},
+    {"query": "automating internal workflows with typed Python, Django and pytest", "relevant_roles": ["Python Developer", "Backend Engineer", "Full Stack Engineer"]}
+  ]
+}
