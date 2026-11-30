@@ -1,0 +1,19 @@
+Samuel Okafor
+samuel.okafor@example.com
+
+PROFESSIONAL EXPERIENCE
+Machine Learning Engineer, Redwood Imaging
+2021-01 - 2024-12
+- Trained and deployed PyTorch computer vision models for radiology triage.
+- Built training pipelines with Airflow and tracked experiments in MLflow.
+- Served models on Kubernetes with Docker; monitored drift with Prometheus and Grafana.
+
+Data Scientist, Vantage Research
+2019-02 - 2020-12
+- Built forecasting models with scikit-learn and pandas; wrote SQL against Snowflake.
+
+EDUCATION
+M.S. Statistics, University of Washington, 2019
+
+SKILLS
+Python, PyTorch, TensorFlow, scikit-learn, pandas, SQL, Snowflake, Airflow, MLflow, Docker, Kubernetes, AWS, GCP

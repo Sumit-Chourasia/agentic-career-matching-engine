@@ -106,12 +106,22 @@ class SignalOut(BaseModel):
     detail: str
 
 
+class PartialSkillOut(BaseModel):
+    skill: str
+    via: str
+    credit: float
+    required: bool
+
+
 class RankedJob(BaseModel):
     job: JobOut
     match_score: float
     components: dict[str, SignalOut]
     similarity: float | None  # raw cosine similarity (or relative lexical rank)
     matched_skills: list[str]
+    matched_required_skills: list[str] = []
+    matched_preferred_skills: list[str] = []
+    partial_skills: list[PartialSkillOut] = []
     missing_required_skills: list[str] | None
     missing_preferred_skills: list[str] | None
     explanation: list[str]

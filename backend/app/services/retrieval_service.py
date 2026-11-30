@@ -29,7 +29,7 @@ from app.core.config import get_settings
 from app.models.job import Job
 from app.schemas.job import JobOut
 from app.schemas.resume import CandidateProfile
-from app.schemas.search import RankedJob, SearchFilters, SearchRequest, SearchResponse, SignalOut, Timings
+from app.schemas.search import PartialSkillOut, RankedJob, SearchFilters, SearchRequest, SearchResponse, SignalOut, Timings
 from app.services.embedding_service import Embedder, EmbeddingError
 from app.services.ranking_service import (
     CandidateContext,
@@ -322,6 +322,9 @@ def hybrid_search(
             },
             similarity=None if row.similarity is None else round(row.similarity, 4),
             matched_skills=res.skills.matched,
+            matched_required_skills=res.skills.matched_required,
+            matched_preferred_skills=res.skills.matched_preferred,
+            partial_skills=[PartialSkillOut(**vars(p)) for p in res.skills.partial],
             missing_required_skills=res.skills.missing_required,
             missing_preferred_skills=res.skills.missing_preferred,
             explanation=res.explanation,

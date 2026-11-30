@@ -30,6 +30,7 @@ from sqlalchemy.engine import make_url  # noqa: E402
 
 from app.db.session import SessionLocal, engine  # noqa: E402
 from app.services.embedding_service import EmbeddingError, get_embedder  # noqa: E402
+from app.services.llm_service import LLMError, StructuredResult, Usage, get_llm  # noqa: E402
 
 DIM = 768
 _TOKEN = re.compile(r"[a-z0-9+#.]+")
@@ -99,7 +100,7 @@ def _database():
 def _clean_tables():
     yield
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE jobs, resumes, conversations, messages, search_sessions RESTART IDENTITY CASCADE"))
+        conn.execute(text("TRUNCATE jobs, resumes, resume_matches, conversations, messages, search_sessions RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture
@@ -113,11 +114,56 @@ def embedder() -> HashingEmbedder:
     return HashingEmbedder()
 
 
+class FakeLLM:
+    """Deterministic scripted LLM for tests (never used by the app itself).
+
+    `responses` maps a schema class name to either a dict/model or a callable(prompt) -> dict.
+    `fail_with` makes every call raise LLMError (simulates outage / exhausted retries).
+    Every prompt is recorded so tests can assert what the model was shown."""
+
+    model_name = "fake-llm"
+
+    def __init__(self, responses: dict | None = None, fail_with: str | None = None):
+        self.responses = responses or {}
+        self.fail_with = fail_with
+        self.prompts: list[str] = []
+        self.systems: list[str] = []
+
+    def generate_structured(self, *, system, prompt, schema, temperature=0.1):
+        self.systems.append(system)
+        self.prompts.append(prompt)
+        if self.fail_with:
+            raise LLMError(self.fail_with)
+        spec = self.responses[schema.__name__]
+        data = spec(prompt) if callable(spec) else spec
+        value = schema.model_validate(data)
+        usage = Usage(prompt_tokens=1200, completion_tokens=300, thinking_tokens=50, total_tokens=1550, calls=1, latency_ms=12.0)
+        return StructuredResult(value=value, usage=usage, model=self.model_name, attempts=1)
+
+
+class Holder:
+    """Mutable slot so a test can swap the injected LLM/embedder after the client exists."""
+
+    def __init__(self, value=None):
+        self.value = value
+
+
 @pytest.fixture
-def client(embedder):
+def llm_holder() -> Holder:
+    return Holder(None)  # default: no LLM configured (production behaviour without a key)
+
+
+@pytest.fixture
+def embedder_holder(embedder) -> Holder:
+    return Holder(embedder)
+
+
+@pytest.fixture
+def client(embedder_holder, llm_holder):
     from app.main import app
 
-    app.dependency_overrides[get_embedder] = lambda: embedder
+    app.dependency_overrides[get_embedder] = lambda: embedder_holder.value
+    app.dependency_overrides[get_llm] = lambda: llm_holder.value
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()

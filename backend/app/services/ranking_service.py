@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Literal
 
+from app.services.skills import best_match
+
 Status = Literal["available", "unknown", "unavailable"]
 SIGNALS = ("skills", "semantic", "experience", "recency", "salary")
 
@@ -98,10 +100,23 @@ class Signal:
 
 
 @dataclass
+class PartialSkill:
+    skill: str  # the job's skill
+    via: str  # the candidate's related skill that earned partial credit
+    credit: float  # 0..1, already scaled by the candidate's evidence confidence
+    required: bool
+
+
+@dataclass
 class SkillMatch:
     matched: list[str]
     missing_required: list[str] | None  # None in query mode (no profile to compare)
     missing_preferred: list[str] | None
+    matched_required: list[str] = field(default_factory=list)
+    matched_preferred: list[str] = field(default_factory=list)
+    # Related-but-not-equivalent coverage (e.g. job wants SQL, candidate has PostgreSQL).
+    # These skills still appear in missing_* -- partial credit is not a match.
+    partial: list[PartialSkill] = field(default_factory=list)
 
 
 @dataclass
@@ -137,16 +152,30 @@ def skill_signal(c: CandidateContext, job: JobFeatures) -> tuple[Signal, SkillMa
             SkillMatch(sorted(hits), None, None),
         )
 
-    # Profile mode: coverage of the JOB's requirements, preferred skills count half,
-    # inferred candidate skills count at their confidence (0.5).
-    credit = sum(c.skills.get(s, 0.0) for s in req) + 0.5 * sum(c.skills.get(s, 0.0) for s in pref)
+    # Profile mode: coverage of the JOB's requirements. Preferred skills count half; inferred
+    # candidate skills count at their confidence (0.5); explicitly related skills earn the
+    # partial credit defined in services/skills.py (never full credit).
+    partial: list[PartialSkill] = []
+
+    def credit_for(skill: str, required: bool) -> float:
+        kind, credit, via = best_match(c.skills, skill)
+        if kind == "partial":
+            partial.append(PartialSkill(skill, via, round(credit, 3), required))
+        return credit
+
+    credit = sum(credit_for(s, True) for s in req) + 0.5 * sum(credit_for(s, False) for s in pref)
     denom = len(req) + 0.5 * len(pref)
     score = 100 * credit / denom
-    matched = sorted(s for s in (*req, *pref) if s in c.skills)
+    matched_req = [s for s in req if s in c.skills]
+    matched_pref = [s for s in pref if s in c.skills]
     missing_req = [s for s in req if s not in c.skills]
     missing_pref = [s for s in pref if s not in c.skills]
-    detail = f"covers {len(req) - len(missing_req)}/{len(req)} required and {len(pref) - len(missing_pref)}/{len(pref)} preferred skills"
-    return Signal(round(score, 2), "available", detail), SkillMatch(matched, missing_req, missing_pref)
+    detail = f"covers {len(matched_req)}/{len(req)} required and {len(matched_pref)}/{len(pref)} preferred skills"
+    if partial:
+        detail += f"; partial credit for {len(partial)} related skill(s)"
+    return Signal(round(score, 2), "available", detail), SkillMatch(
+        sorted([*matched_req, *matched_pref]), missing_req, missing_pref, matched_req, matched_pref, partial
+    )
 
 
 def semantic_signal(

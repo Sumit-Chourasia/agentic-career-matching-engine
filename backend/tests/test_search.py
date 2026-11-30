@@ -301,9 +301,9 @@ def _resume(db, session_id=SESSION, profile=True, embedding=None) -> Resume:
         extracted_text="(test)",
         structured_profile={
             "years_experience": 4,
-            "programming_languages": [{"name": "Python", "evidence": "explicit"}],
-            "frameworks": [{"name": "FastAPI", "evidence": "explicit"}],
-            "cloud_platforms": [{"name": "AWS", "evidence": "inferred"}],
+            "programming_languages": [{"name": "Python", "evidence": "Python", "evidence_type": "explicitly_stated"}],
+            "frameworks": [{"name": "FastAPI", "evidence": "FastAPI", "evidence_type": "explicitly_stated"}],
+            "cloud_platforms": [{"name": "AWS", "evidence_type": "inferred"}],
             "target_roles": ["Backend Engineer"],
             "expected_salary": 150_000,
         } if profile else None,
@@ -320,9 +320,14 @@ def test_match_endpoint_uses_profile(client, db, catalogue):
     r = client.post(f"/resumes/{resume.id}/match", json={"limit": 2}, headers={"X-Session-ID": SESSION})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["skill_basis"] == "profile" and len(body["results"]) == 2
+    # The injected embedder lets match generate (and persist) the resume embedding on demand.
+    assert body["query_basis"] == "resume_embedding" and len(body["results"]) == 2
+    db.expire_all()
+    assert db.get(Resume, resume.id).embedding_status == "succeeded"
     top = body["results"][0]
     assert top["job"]["external_id"] == "remote-py"
+    assert top["matched_required_skills"] == ["python", "fastapi"]
+    assert top["components"]["skills"]["score"] == 90.0  # (1 + 1 + 0.5 * 0.5 inferred aws) / 2.5
     assert top["components"]["experience"]["status"] == "available"
     assert top["components"]["salary"]["status"] == "available"
 
@@ -332,7 +337,7 @@ def test_match_uses_stored_resume_embedding(client, db):
     add_job(db, "far", basis(3))
     resume = _resume(db, embedding=basis(0))
     body = client.post(f"/resumes/{resume.id}/match", headers={"X-Session-ID": SESSION}).json()
-    assert body["mode"] == "semantic" and body["query"] is None
+    assert body["mode"] == "semantic" and body["query_basis"] == "resume_embedding"
     assert body["results"][0]["job"]["external_id"] == "near"
 
 

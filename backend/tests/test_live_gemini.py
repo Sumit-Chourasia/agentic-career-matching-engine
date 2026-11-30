@@ -83,3 +83,56 @@ def test_live_semantic_relevance(db):
         print(f"P@{k}={q['precision_at_k']:.2f}  {q['query'][:70]}")
 
     assert mean_p >= 0.6, f"semantic precision regressed: {mean_p:.2f} (see {out})"
+
+
+def test_live_resume_extraction_and_explanations(db):
+    """Real Gemini structured extraction on the three synthetic sample resumes, then real
+    LLM match explanations. Writes reports/live_extraction.json."""
+    from app.schemas.matching import MatchRequest
+    from app.services.document_service import strip_injection
+    from app.services.llm_service import get_llm
+    from app.services.match_service import match_resume
+    from app.services.resume_parser import extract_with_llm, skill_mentioned
+    from app.services.resume_service import create_resume
+
+    llm, embedder = get_llm(), get_embedder()
+    assert llm is not None and embedder is not None
+    ingest_jobs(db, json.loads((ROOT / "data" / "seed_jobs.json").read_text(encoding="utf-8")), embedder)
+    report = {"model": llm.model_name, "resumes": []}
+    for path in sorted((ROOT / "data" / "sample_resumes").glob("*.txt")):
+        text = path.read_text(encoding="utf-8")
+        sanitized, _ = strip_injection(text)
+        t0 = time.perf_counter()
+        out = extract_with_llm(llm, sanitized)
+        elapsed = (time.perf_counter() - t0) * 1000
+        p = out.profile
+        norm = " ".join(sanitized.lower().split())
+        explicit = [s for s in p.all_skills() if s.evidence_type == "explicitly_stated"]
+        assert all(skill_mentioned(norm, s.normalized_name, s.name) for s in explicit)  # grounding holds
+        assert all(s.evidence is None or " ".join(s.evidence.lower().split()) in norm for s in p.all_skills())
+        if path.name == "new_grad.txt":
+            assert p.previous_roles == [] and p.years_experience is None  # internship is not experience
+
+        resume = create_resume(db, session_id="live-session-aaaaaaaaaaaa", filename=path.name,
+                               data=text.encode(), max_bytes=1_000_000, llm=llm, embedder=embedder)
+        matches = match_resume(db, resume, MatchRequest(), embedder=embedder, llm=llm)
+        report["resumes"].append({
+            "file": path.name,
+            "extraction_ms": round(elapsed, 1),
+            "usage": out.usage.as_dict(),
+            "grounding_warnings": out.warnings,
+            "skills_explicit": len(explicit),
+            "skills_inferred": len(p.all_skills()) - len(explicit),
+            "years_experience": p.years_experience,
+            "years_basis": p.years_experience_basis,
+            "roles": len(p.previous_roles),
+            "internships": len(p.internships),
+            "match_explanation_source": matches.explanation_source,
+            "match_usage": matches.usage,
+            "top_matches": [(m.job.title, m.match_score) for m in matches.results],
+            "sample_explanation": matches.results[0].why_relevant if matches.results else [],
+        })
+    out_path = ROOT / "reports" / "live_extraction.json"
+    out_path.parent.mkdir(exist_ok=True)
+    out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(json.dumps(report, indent=2)[:4000])

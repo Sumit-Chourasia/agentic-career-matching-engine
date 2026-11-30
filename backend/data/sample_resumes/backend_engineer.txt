@@ -1,0 +1,32 @@
+Jordan Avery
+jordan.avery@example.com | (555) 010-0199 | Denver, CO
+
+SUMMARY
+Backend engineer with 4 years of professional experience building Python APIs and data-heavy services. Looking for remote backend roles.
+
+EXPERIENCE
+Backend Engineer, Northwind Scheduling Co.
+2022-06 - Present
+- Built and maintain REST APIs in Python with FastAPI serving 2M requests/day.
+- Designed PostgreSQL schemas and tuned slow queries with indexes and EXPLAIN.
+- Containerised services with Docker and deployed them to AWS ECS.
+- Added Redis caching for the availability search endpoint.
+
+Software Engineer, Brightline Analytics
+2020-07 - 2022-05
+- Developed Django services and Celery background jobs for report generation.
+- Wrote pytest integration tests against real databases in GitHub Actions.
+
+INTERNSHIP
+Software Engineering Intern, Brightline Analytics
+2019-06 - 2019-08
+- Built internal dashboards with Flask.
+
+PROJECTS
+Personal project: job-alert bot using Python and SQLite.
+
+EDUCATION
+B.S. Computer Science, University of Colorado Boulder, 2020
+
+SKILLS
+Python, FastAPI, Django, Flask, PostgreSQL, Redis, SQLite, Docker, AWS, Celery, pytest, Git, Linux, REST APIs

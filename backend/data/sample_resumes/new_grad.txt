@@ -1,0 +1,21 @@
+Priya Natarajan
+priya.n@example.com | Austin, TX
+
+EDUCATION
+B.S. Computer Science, University of Texas at Austin, expected 2026
+Relevant coursework: Data Structures, Databases, Operating Systems, Machine Learning
+
+INTERNSHIP
+Software Engineering Intern, Paperkite Learning
+2025-05 - 2025-08
+- Built React and TypeScript components for a teacher dashboard.
+- Wrote Jest unit tests and fixed accessibility issues.
+
+ACADEMIC PROJECTS
+- Course project: movie recommender in Python with scikit-learn and pandas.
+- Capstone: React Native mobile app for campus events with a Node.js API.
+
+SKILLS
+JavaScript, TypeScript, React, React Native, Node.js, Python, SQL, Git
+
+Open to internships and new-grad software engineering roles, hybrid or remote.
