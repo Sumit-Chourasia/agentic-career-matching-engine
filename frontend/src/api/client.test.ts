@@ -211,3 +211,58 @@ describe("timeouts and cancellation", () => {
     expect(calls).toBe(1);
   });
 });
+
+describe("session identity across retries (session-switch safety)", () => {
+  it("a GET retried after a session switch keeps the ORIGINAL session id", async () => {
+    let current = "OriginalSession_0123456789";
+    const seen: (string | null)[] = [];
+    server.use(
+      http.get(`${TEST_API}/resumes`, ({ request }) => {
+        seen.push(request.headers.get("X-Session-ID"));
+        if (seen.length === 1) {
+          current = "SwitchedSession_0123456789"; // user switches while the first attempt fails
+          return HttpResponse.json({ detail: "busy" }, { status: 503 });
+        }
+        return HttpResponse.json([]);
+      }),
+    );
+    const api = client({ getSessionId: () => current });
+    await api.request("/resumes");
+    expect(seen).toEqual(["OriginalSession_0123456789", "OriginalSession_0123456789"]);
+    expect(current).toBe("SwitchedSession_0123456789"); // the switch did happen
+  });
+
+  it("an explicit sessionId (from a query key) wins over the store's current id", async () => {
+    let seen: string | null = null;
+    server.use(
+      http.get(`${TEST_API}/resumes`, ({ request }) => {
+        seen = request.headers.get("X-Session-ID");
+        return HttpResponse.json([]);
+      }),
+    );
+    await client({ getSessionId: () => "StoreSession_0123456789ab" }).request("/resumes", {
+      sessionId: "KeySession_0123456789abcd",
+    });
+    expect(seen).toBe("KeySession_0123456789abcd");
+  });
+
+  it("public requests never carry a session id, even when one is passed or retried", async () => {
+    const seen: (string | null)[] = [];
+    server.use(
+      http.get(`${TEST_API}/health`, ({ request }) => {
+        seen.push(request.headers.get("X-Session-ID"));
+        return seen.length === 1 ? HttpResponse.error() : HttpResponse.json({});
+      }),
+    );
+    let reads = 0;
+    const api = client({
+      getSessionId: () => {
+        reads += 1;
+        return "ShouldNotBeSent_0123456789";
+      },
+    });
+    await api.request("/health", { session: false, sessionId: "AlsoIgnored_0123456789abc" });
+    expect(seen).toEqual([null, null]);
+    expect(reads).toBe(0); // the store is not even consulted for public calls
+  });
+});

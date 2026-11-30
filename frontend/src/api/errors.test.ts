@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError, httpError } from "./errors";
+import { CancelledError } from "@tanstack/react-query";
+
+import { ApiError, httpError, isCancellation } from "./errors";
 
 // Bodies below are the backend's documented error shapes (ErrorResponse, HTTPValidationError,
 // InternalErrorResponse from the OpenAPI schema).
@@ -42,5 +44,16 @@ describe("httpError", () => {
     expect(new ApiError({ kind: "aborted", message: "x" }).isTransient).toBe(false);
     expect(httpError(409, { detail: "busy" }, null).isTransient).toBe(false);
     expect(httpError(502, null, null).isTransient).toBe(true);
+  });
+});
+
+describe("isCancellation", () => {
+  it("recognises deliberate cancellations, not failures", () => {
+    expect(isCancellation(new ApiError({ kind: "aborted", message: "cancelled" }))).toBe(true);
+    expect(isCancellation(new CancelledError())).toBe(true);
+    expect(isCancellation(new ApiError({ kind: "network", message: "x" }))).toBe(false);
+    expect(isCancellation(new ApiError({ kind: "timeout", message: "x" }))).toBe(false);
+    expect(isCancellation(httpError(500, null, null))).toBe(false);
+    expect(isCancellation(new Error("other"))).toBe(false);
   });
 });

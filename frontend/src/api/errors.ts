@@ -7,6 +7,7 @@
  * plus client-side failures (network, timeout, caller cancellation, unparseable body).
  * Messages never contain request bodies, resume text or the session key.
  */
+import { isCancelledError } from "@tanstack/react-query";
 
 export type ApiErrorKind = "http" | "network" | "timeout" | "aborted" | "invalid_response";
 
@@ -53,6 +54,14 @@ export class ApiError extends Error {
   get isTransient(): boolean {
     return this.kind === "network" || this.kind === "timeout" || (this.status !== null && this.status >= 500);
   }
+}
+
+/**
+ * True for requests that were deliberately cancelled (caller AbortSignal, unmount, or a session
+ * switch). Cancellation is an expected control-flow event, not a failure: never show it as an error.
+ */
+export function isCancellation(error: unknown): boolean {
+  return (error instanceof ApiError && error.kind === "aborted") || isCancelledError(error);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,1 +1,162 @@
 @import "tailwindcss";
+
+/*
+ * Career Agent design tokens (Tailwind v4 @theme: every token below becomes utilities, e.g.
+ * --color-brand-600 -> bg-brand-600, --radius-card -> rounded-card, --shadow-raised -> shadow-raised).
+ *
+ * Palette roles
+ *   ink     cool neutral for text, lines and surfaces (slightly blue, never pure grey)
+ *   brand   deep iris: primary actions, active navigation, focus
+ *   ai      teal: marks AI-generated or AI-powered content, used sparingly
+ *   success / warning / danger: status only, never decoration
+ * Components use the SEMANTIC tokens (canvas, surface, line, fg, ...) where one exists, so a
+ * future dark theme only has to redefine those.
+ *
+ * Type: the system UI stack (Segoe UI / SF Pro / Roboto). No web font is downloaded: zero layout
+ * shift, no third-party request, and these faces have excellent tabular figures for scores.
+ */
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "Segoe UI Mono", Menlo, Consolas, monospace;
+
+  /* Type scale (1.2 ratio around a 15px body) with paired line heights. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.35rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.6rem;
+  --text-xl: 1.25rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.5rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 1.875rem;
+  --text-3xl--line-height: 2.3rem;
+  --text-display: 2.25rem;
+  --text-display--line-height: 2.6rem;
+  --text-display--letter-spacing: -0.025em;
+
+  /* Neutrals */
+  --color-ink-50: oklch(0.985 0.003 265);
+  --color-ink-100: oklch(0.963 0.006 265);
+  --color-ink-200: oklch(0.922 0.010 265);
+  --color-ink-300: oklch(0.866 0.015 265);
+  --color-ink-400: oklch(0.708 0.022 265);
+  --color-ink-500: oklch(0.535 0.026 265);
+  --color-ink-600: oklch(0.454 0.028 265);
+  --color-ink-700: oklch(0.372 0.030 265);
+  --color-ink-800: oklch(0.280 0.030 265);
+  --color-ink-900: oklch(0.210 0.028 265);
+  --color-ink-950: oklch(0.155 0.025 265);
+
+  /* Brand: iris */
+  --color-brand-50: oklch(0.970 0.016 280);
+  --color-brand-100: oklch(0.938 0.034 280);
+  --color-brand-200: oklch(0.880 0.064 280);
+  --color-brand-300: oklch(0.800 0.105 280);
+  --color-brand-400: oklch(0.690 0.160 280);
+  --color-brand-500: oklch(0.590 0.200 280);
+  --color-brand-600: oklch(0.515 0.215 280);
+  --color-brand-700: oklch(0.450 0.200 280);
+  --color-brand-800: oklch(0.385 0.165 280);
+  --color-brand-900: oklch(0.320 0.125 280);
+
+  /* AI accent: teal */
+  --color-ai-50: oklch(0.975 0.020 185);
+  --color-ai-100: oklch(0.945 0.045 185);
+  --color-ai-200: oklch(0.890 0.080 185);
+  --color-ai-500: oklch(0.680 0.120 185);
+  --color-ai-600: oklch(0.570 0.105 185);
+  --color-ai-700: oklch(0.480 0.090 185);
+  --color-ai-800: oklch(0.400 0.075 185);
+
+  /* Status */
+  --color-success-50: oklch(0.975 0.022 155);
+  --color-success-200: oklch(0.890 0.075 155);
+  --color-success-600: oklch(0.560 0.135 155);
+  --color-success-700: oklch(0.470 0.115 155);
+  --color-warning-50: oklch(0.982 0.030 85);
+  --color-warning-200: oklch(0.910 0.100 85);
+  --color-warning-600: oklch(0.640 0.150 65);
+  --color-warning-700: oklch(0.520 0.130 55);
+  --color-danger-50: oklch(0.972 0.016 25);
+  --color-danger-200: oklch(0.885 0.060 25);
+  --color-danger-600: oklch(0.560 0.200 27);
+  --color-danger-700: oklch(0.490 0.180 27);
+
+  /* Semantic */
+  --color-canvas: var(--color-ink-50);
+  --color-surface: oklch(1 0 0);
+  --color-surface-muted: var(--color-ink-100);
+  --color-line: var(--color-ink-200);
+  --color-line-strong: var(--color-ink-300);
+  --color-fg: var(--color-ink-900);
+  --color-fg-muted: var(--color-ink-600);
+  --color-fg-subtle: var(--color-ink-500);
+  --color-ring: var(--color-brand-500);
+
+  /* Shape */
+  --radius-control: 0.5rem;
+  --radius-card: 0.875rem;
+  --radius-overlay: 1rem;
+
+  /* Elevation: soft, ink-tinted, never black */
+  --shadow-card: 0 1px 2px oklch(0.21 0.028 265 / 0.05), 0 1px 3px oklch(0.21 0.028 265 / 0.04);
+  --shadow-raised: 0 4px 12px -2px oklch(0.21 0.028 265 / 0.08), 0 2px 4px -2px oklch(0.21 0.028 265 / 0.05);
+  --shadow-overlay: 0 24px 48px -12px oklch(0.21 0.028 265 / 0.25), 0 8px 16px -8px oklch(0.21 0.028 265 / 0.12);
+
+  /* Layout */
+  --container-page: 72rem;
+  --container-prose: 42rem;
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-in: fade-in 160ms var(--ease-out-soft);
+  --animate-pop-in: pop-in 180ms var(--ease-out-soft);
+  --animate-slide-in-left: slide-in-left 220ms var(--ease-out-soft);
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop-in {
+    from { opacity: 0; scale: 0.97; }
+    to { opacity: 1; scale: 1; }
+  }
+  @keyframes slide-in-left {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(0); }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-canvas font-sans text-base text-fg antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* One consistent, clearly visible keyboard focus indicator everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-brand-100);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

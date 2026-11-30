@@ -1,7 +1,10 @@
-import * as Dialog from "@radix-ui/react-dialog";
-import { Copy, KeyRound, RotateCcw, X } from "lucide-react";
+import { Copy, KeyRound, RotateCcw } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
+import { Button } from "../../components/ui/Button";
+import { Dialog, DialogContent, DialogTrigger } from "../../components/ui/Dialog";
+import { Field, Input } from "../../components/ui/Input";
+import { Tooltip } from "../../components/ui/Tooltip";
 import { InvalidSessionIdError } from "../../session/sessionStore";
 import { useSession } from "../../session/SessionProvider";
 
@@ -47,126 +50,98 @@ export function SessionDialog() {
   }
 
   return (
-    <Dialog.Root
+    <Dialog
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
         if (!next) reset();
       }}
     >
-      <Dialog.Trigger className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
-        <KeyRound className="h-4 w-4" aria-hidden="true" />
-        Session
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-slate-900/40" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 w-[min(92vw,30rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl bg-white p-6 shadow-xl focus:outline-none">
-          <div className="flex items-start justify-between">
-            <Dialog.Title className="text-lg font-semibold text-slate-900">Your session</Dialog.Title>
-            <Dialog.Close className="rounded p-1 text-slate-500 hover:bg-slate-100" aria-label="Close">
-              <X className="h-4 w-4" aria-hidden="true" />
-            </Dialog.Close>
-          </div>
-          <Dialog.Description className="mt-2 text-sm text-slate-600">
-            Your resumes and conversations are linked to an anonymous session key stored in this browser. Anyone
-            with the key can see that data, so treat it like a password. This is not an account: there is no
-            login and no recovery if the key is lost.
-          </Dialog.Description>
-          {!persistent && (
-            <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-800">
-              Browser storage is unavailable, so this session lasts only until the tab is closed.
-            </p>
-          )}
+      <Tooltip content="Copy, import or reset your anonymous session key" side="bottom">
+        <DialogTrigger asChild>
+          {/* aria-label keeps the name when the text label is hidden on small screens. */}
+          <Button variant="secondary" size="sm" aria-label="Session">
+            <KeyRound aria-hidden="true" />
+            <span className="hidden sm:inline">Session</span>
+          </Button>
+        </DialogTrigger>
+      </Tooltip>
+      <DialogContent
+        title="Your session"
+        description="Your resumes and conversations are linked to an anonymous session key stored in this browser. Anyone with the key can see that data, so treat it like a password. This is not an account: there is no login and no recovery if the key is lost."
+      >
+        {!persistent && (
+          <p className="mt-3 rounded-control border border-warning-200 bg-warning-50 p-3 text-sm text-warning-700">
+            Browser storage is unavailable, so this session lasts only until the tab is closed.
+          </p>
+        )}
 
-          <div className="mt-4 flex items-center gap-2 rounded-lg bg-slate-50 p-3">
-            <code className="flex-1 truncate text-xs text-slate-700" aria-label="Session key (masked)">
-              {sessionId.slice(0, 4)}…{sessionId.slice(-4)}
-            </code>
-            <button
-              type="button"
-              onClick={() => void copyKey()}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-medium hover:bg-slate-100"
-            >
-              <Copy className="h-3 w-3" aria-hidden="true" /> Copy key
-            </button>
-          </div>
+        <div className="mt-5 flex items-center gap-3 rounded-control border border-line bg-surface-muted p-3">
+          <code className="flex-1 truncate font-mono text-sm text-ink-700" aria-label="Session key (masked)">
+            {sessionId.slice(0, 4)}…{sessionId.slice(-4)}
+          </code>
+          <Button variant="secondary" size="sm" onClick={() => void copyKey()}>
+            <Copy aria-hidden="true" /> Copy key
+          </Button>
+        </div>
 
-          <form onSubmit={onImport} className="mt-4 space-y-2">
-            <label htmlFor="session-import" className="block text-sm font-medium text-slate-800">
-              Continue an existing session
-            </label>
-            <div className="flex gap-2">
-              <input
-                id="session-import"
-                type="password"
-                autoComplete="off"
-                value={importValue}
-                onChange={(e) => setImportValue(e.target.value)}
-                placeholder="Paste a session key"
-                aria-invalid={importError !== null}
-                aria-describedby={importError ? "session-import-error" : undefined}
-                className="flex-1 rounded-md border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-              />
-              <button
-                type="submit"
-                disabled={!importValue.trim()}
-                className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
-              >
-                Switch
-              </button>
-            </div>
-            {importError && (
-              <p id="session-import-error" role="alert" className="text-xs text-red-700">
-                {importError}
-              </p>
-            )}
-          </form>
-
-          <div className="mt-5 border-t border-slate-200 pt-4">
-            {!confirmingReset ? (
-              <button
-                type="button"
-                onClick={() => setConfirmingReset(true)}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-red-700 hover:underline"
-              >
-                <RotateCcw className="h-4 w-4" aria-hidden="true" /> Start a new session
-              </button>
-            ) : (
-              <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3">
-                <p className="text-sm text-red-800">
-                  Your current resumes and conversations will no longer be visible in this browser unless you saved
-                  the key. Continue?
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      startNewSession();
-                      setConfirmingReset(false);
-                      setNotice("Started a new session.");
-                    }}
-                    className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
-                  >
-                    Start new session
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmingReset(false)}
-                    className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium"
-                  >
-                    Cancel
-                  </button>
-                </div>
+        <form onSubmit={onImport} className="mt-5">
+          <Field label="Continue an existing session" error={importError}>
+            {(control) => (
+              <div className="flex gap-2">
+                <Input
+                  {...control}
+                  type="password"
+                  autoComplete="off"
+                  value={importValue}
+                  onChange={(e) => setImportValue(e.target.value)}
+                  placeholder="Paste a session key"
+                  className="flex-1"
+                />
+                <Button type="submit" disabled={!importValue.trim()}>
+                  Switch
+                </Button>
               </div>
             )}
-          </div>
-          {notice && (
-            <p role="status" className="mt-3 text-xs text-slate-600">
-              {notice}
-            </p>
+          </Field>
+        </form>
+
+        <div className="mt-6 border-t border-line pt-5">
+          {!confirmingReset ? (
+            <Button variant="danger-ghost" size="sm" className="-ml-3" onClick={() => setConfirmingReset(true)}>
+              <RotateCcw aria-hidden="true" /> Start a new session
+            </Button>
+          ) : (
+            <div className="space-y-3 rounded-control border border-danger-200 bg-danger-50 p-4">
+              <p className="text-sm text-danger-700">
+                Your current resumes and conversations will no longer be visible in this browser unless you saved
+                the key. Continue?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    startNewSession();
+                    setConfirmingReset(false);
+                    setNotice("Started a new session.");
+                  }}
+                >
+                  Start new session
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => setConfirmingReset(false)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
           )}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </div>
+        {notice && (
+          <p role="status" className="mt-4 text-sm text-fg-muted">
+            {notice}
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,0 +1,15 @@
+import { LayoutDashboard, type LucideIcon } from "lucide-react";
+
+export interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  /** Match the path exactly (needed for "/"). */
+  end?: boolean;
+}
+
+/**
+ * Primary navigation. Only routes that exist are listed: feature pages add their entry here in
+ * the phase that builds them, so the shell never links to a placeholder.
+ */
+export const NAV_ITEMS: readonly NavItem[] = [{ to: "/", label: "Dashboard", icon: LayoutDashboard, end: true }];

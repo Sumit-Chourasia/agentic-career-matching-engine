@@ -1,13 +1,21 @@
+import { Compass } from "lucide-react";
 import { Link } from "react-router";
+
+import { buttonClasses } from "../components/ui/Button";
+import { EmptyState } from "../components/ui/EmptyState";
 
 export function NotFoundPage() {
   return (
-    <div className="mx-auto max-w-md py-16 text-center">
-      <h1 className="text-2xl font-semibold text-slate-900">Page not found</h1>
-      <p className="mt-2 text-sm text-slate-600">That page doesn't exist.</p>
-      <Link to="/" className="mt-6 inline-block text-sm font-medium text-indigo-600 hover:underline">
-        Back to dashboard
-      </Link>
-    </div>
+    <EmptyState
+      icon={Compass}
+      headingLevel="h1"
+      title="Page not found"
+      description="That page doesn't exist."
+      action={
+        <Link to="/" className={buttonClasses({ variant: "secondary" })}>
+          Back to dashboard
+        </Link>
+      }
+    />
   );
 }

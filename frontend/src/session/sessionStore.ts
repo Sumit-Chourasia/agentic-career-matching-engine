@@ -28,6 +28,13 @@ export class InvalidSessionIdError extends Error {
   }
 }
 
+/** Validates and normalises (trims) a session key without changing any state. */
+export function parseSessionId(id: string): string {
+  const parsed = SessionIdSchema.safeParse(id);
+  if (!parsed.success) throw new InvalidSessionIdError(parsed.error.issues[0]?.message ?? "Invalid session key.");
+  return parsed.data;
+}
+
 function browserStorage(): Storage | null {
   try {
     return typeof window === "undefined" ? null : window.localStorage;
@@ -70,9 +77,7 @@ export function createSessionStore(storage: Storage | null = browserStorage()): 
   return {
     get: () => current,
     replace(id: string) {
-      const parsed = SessionIdSchema.safeParse(id);
-      if (!parsed.success) throw new InvalidSessionIdError(parsed.error.issues[0]?.message ?? "Invalid session key.");
-      set(parsed.data);
+      set(parseSessionId(id));
     },
     reset() {
       set(generateSessionId());

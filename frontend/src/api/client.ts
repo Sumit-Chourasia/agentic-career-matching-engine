@@ -2,6 +2,8 @@
  * The single HTTP client for the backend.
  *
  * - Base URL from config; X-Session-ID attached unless a call opts out (`session: false`).
+ *   The session id is resolved ONCE per request (before any retry), so every attempt of the same
+ *   logical request carries the same id even if the user switches session mid-retry.
  * - JSON bodies set Content-Type; FormData bodies do NOT, so the browser writes the multipart
  *   boundary itself.
  * - Every attempt has an AbortController timeout; callers may also pass their own AbortSignal.
@@ -28,6 +30,11 @@ export interface RequestOptions {
   formData?: FormData;
   /** Attach X-Session-ID (default true). Only public endpoints such as /health opt out. */
   session?: boolean;
+  /**
+   * Use this session id instead of the store's current one. Session-scoped queries pass the id
+   * embedded in their query key (sessionIdOf), so the header and the cache key always agree.
+   */
+  sessionId?: string;
   timeoutMs?: number;
   signal?: AbortSignal;
 }
@@ -73,7 +80,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
   const doFetch = config.fetchImpl ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const retryDelays = config.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
 
-  async function attempt<T>(url: string, method: HttpMethod, options: RequestOptions): Promise<T> {
+  async function attempt<T>(url: string, method: HttpMethod, options: RequestOptions, sessionId: string | null): Promise<T> {
     const headers = new Headers({ Accept: "application/json" });
     let body: BodyInit | undefined;
     if (options.formData) {
@@ -82,7 +89,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
       headers.set("Content-Type", "application/json");
       body = JSON.stringify(options.json);
     }
-    if (options.session !== false) headers.set("X-Session-ID", config.getSessionId());
+    if (sessionId !== null) headers.set("X-Session-ID", sessionId);
 
     const controller = new AbortController();
     let timedOut = false;
@@ -143,9 +150,11 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
       const method = options.method ?? "GET";
       const url = buildUrl(config.baseUrl, path, options.query);
       const maxRetries = method === "GET" ? retryDelays.length : 0;
+      // Captured once: retries below reuse it rather than re-reading the (possibly switched) store.
+      const sessionId = options.session === false ? null : (options.sessionId ?? config.getSessionId());
       for (let retry = 0; ; retry++) {
         try {
-          return await attempt<T>(url, method, options);
+          return await attempt<T>(url, method, options, sessionId);
         } catch (error) {
           const canRetry =
             error instanceof ApiError && error.isTransient && retry < maxRetries && !options.signal?.aborted;

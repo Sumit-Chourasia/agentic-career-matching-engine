@@ -829,10 +829,13 @@ shows only live backend status, with no sample data.
 frontend/src/
   api/         client.ts (the single HTTP client), errors.ts (ApiError), config.ts (VITE_API_BASE_URL),
                health.ts, types.ts (aliases onto generated types), generated/schema.d.ts (do not edit)
-  session/     sessionId.ts (generation/validation), sessionStore.ts (localStorage), SessionProvider.tsx
+  session/     sessionId.ts (generation/validation), sessionStore.ts (localStorage), SessionProvider.tsx,
+               queryKeys.ts (session/public key conventions), useSessionMutation.ts
   app/         queryClient.ts, router.tsx, AppProviders.tsx
+  components/  ui/ (Button, Input+Field, Badge, Card, Dialog, Tooltip, Skeleton, EmptyState, ErrorState,
+               Spinner, cx), layout/ (PageContainer, PageHeader, PageStack)
   features/    health/ (useHealth, HealthStatus), session/ (SessionDialog)
-  layouts/     AppShell.tsx        pages/  HomePage, NotFoundPage, RouteErrorPage
+  layouts/     AppShell.tsx, navigation.ts        pages/  HomePage, NotFoundPage, RouteErrorPage
   test/        MSW server, setup, render helpers
 ```
 
@@ -860,7 +863,40 @@ frontend/src/
 
   It also shows the last successful check time. No LLM call is made to check the key.
 * **Server state** lives in TanStack Query (staleTime 30 s, health refreshed every 30 s).
-  Session-scoped query keys start with `["session", sessionId, …]`.
+  Session-scoped query keys are built with `sessionQueryKey(sessionId, …)` (`["session", id, …]`),
+  and the query function sends exactly that id (`sessionIdOf(queryKey)`). Public data uses
+  `publicQueryKey(…)`.
+* **Session-safe writes:** session-scoped mutations use `useSessionMutation`. It captures the
+  session id when `mutate` is called and sends it explicitly. If the user has switched session by
+  the time the response arrives, `onSuccess`/`onError`/`onSettled` are skipped (no cache writes or
+  invalidations) and the result is not rendered. Invalidate with the *captured* id, never with
+  `ALL_SESSION_QUERIES`. The request itself still completes on the server.
+* **The page area remounts on every session switch** (`<Outlet key={sessionId} />`), so no
+  component state (form input, selections, results) carries over into another session.
+
+### Design system
+Tokens live in `src/index.css` (Tailwind v4 `@theme`), so each becomes a utility class
+(`bg-brand-600`, `rounded-card`, `shadow-raised`, `max-w-page`, …):
+* **Colour:** an `ink` neutral scale, `brand` (iris) for primary actions, active navigation and
+  focus, `ai` (teal) reserved for AI-related content, and `success`/`warning`/`danger` for status
+  only. Components use semantic tokens (`canvas`, `surface`, `line`, `fg`, `fg-muted`,
+  `fg-subtle`, `ring`) where one exists, so a dark theme would only need to redefine those. Text
+  and background pairs used by the components meet WCAG AA (4.5:1; checked when the tokens were
+  defined).
+* **Type:** the system UI font stack (no web-font download or layout shift), a 15 px body with
+  paired line heights, and tabular figures for numbers.
+* **Shape and depth:** `control`/`card`/`overlay` radii, `card`/`raised`/`overlay` ink-tinted shadows.
+* **States:** one global `:focus-visible` ring; disabled controls are dimmed and inert; loading
+  buttons keep their label, show a spinner and set `aria-busy`. `prefers-reduced-motion` turns
+  animations off.
+* **Components** (`src/components/ui`) are small wrappers on the existing stack: Radix Dialog
+  (modal and left drawer) and Radix Tooltip (hover *and* keyboard focus; never the only place
+  information lives). `ErrorState` shows the API message and request reference, and renders
+  nothing for a deliberate cancellation. No class-merging library is used: variant maps are written
+  to be conflict-free, and `cx()` just joins classes.
+* **AppShell:** a skip link to `<main>`, a sticky header, desktop navigation from `md` up, and a
+  focus-trapped navigation drawer below it (it closes on navigation, Escape, overlay click, or when
+  the viewport grows to desktop). `NAV_ITEMS` lists only routes that exist.
 
 ### Session key and its limits
 * On first visit the browser generates **32 random bytes with `crypto.getRandomValues`**, encoded
@@ -909,6 +945,9 @@ npm run gen:api                   # regenerate src/api/generated/schema.d.ts (ba
 * Fixtures are typed against the generated schema.
 * The API client tests run in Vitest's `node` environment: the client is DOM-free, and jsdom's
   `FormData` isn't compatible with Node's `fetch`. Component tests run in jsdom.
+* jsdom computes no layout and applies no CSS, so responsive tests check behaviour (drawer
+  open/close, closing at the `md` breakpoint via a stubbed `matchMedia`, labelled landmarks), not
+  pixel layout.
 
 ## Testing
 
@@ -1081,6 +1120,7 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
 - [x] **Gemini resilience** — shared retry policy (server retry delay, cap, 504 budget, transient vs permanent), embedding pacing, partial-batch persistence, independent live checks, real-embedding cache for live tests, explicit NOT VERIFIED skips, session-wide prefetch gate, embedding-free agent live test, AFC disabled on all requests, non-live Gemini guard, no empty conversations from failed `/agent/chat`; 295 deterministic tests
 - [x] **Phase 5A.1 API readiness** — standalone outreach endpoint, single-job match endpoint (search-consistent), typed OpenAPI with documented errors and accurate session header, CORS exposes X-Request-ID (also on 500s); 316 deterministic tests
 - [x] **Phase 5B.1 Frontend foundation** — Vite + React 19 + strict TS + Tailwind v4, generated OpenAPI types, single API client (session header, timeouts, GET-only retries, typed errors), session store/provider with cache clearing, TanStack Query, live health status, app shell; 43 frontend tests
-- [ ] **Phase 5B.2+** — product screens (resumes, job discovery, matching, assistant)
+- [ ] **Phase 5B.2 Session safety + design system** — explicit per-request session ids, session-safe mutations, page remount on switch; design tokens, UI components, responsive AppShell; 83 frontend tests (implemented, awaiting review)
+- [ ] **Phase 5B.3+** — product screens (resumes, job discovery, matching, assistant)
 - [ ] **Phase 6** — evaluation suite (P@5, R@5, NDCG@5), latency/token observability
 - [ ] **Phase 7** — Docker Compose full stack, Render/Railway deployment

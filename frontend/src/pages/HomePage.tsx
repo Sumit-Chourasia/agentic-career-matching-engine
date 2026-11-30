@@ -1,3 +1,4 @@
+import { PageHeader, PageStack } from "../components/layout/Page";
 import { HealthStatus } from "../features/health/HealthStatus";
 
 /**
@@ -6,15 +7,12 @@ import { HealthStatus } from "../features/health/HealthStatus";
  */
 export function HomePage() {
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Dashboard</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Frontend foundation is in place. Resume upload, job discovery, matching and the career assistant are
-          added in the next phases.
-        </p>
-      </div>
+    <PageStack>
+      <PageHeader
+        title="Dashboard"
+        description="Frontend foundation is in place. Resume upload, job discovery, matching and the career assistant are added in the next phases."
+      />
       <HealthStatus variant="detailed" />
-    </div>
+    </PageStack>
   );
 }
