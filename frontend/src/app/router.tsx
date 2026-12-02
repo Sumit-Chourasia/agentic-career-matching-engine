@@ -16,6 +16,7 @@ const ProfilePage = lazy(() => import("../pages/ProfilePage").then((m) => ({ def
 
 const JobsPage = lazy(() => import("../pages/JobsPage").then((m) => ({ default: m.JobsPage })));
 const JobDetailPage = lazy(() => import("../pages/JobDetailPage").then((m) => ({ default: m.JobDetailPage })));
+const AssistantPage = lazy(() => import("../pages/AssistantPage").then((m) => ({ default: m.AssistantPage })));
 
 export const routes: RouteObject[] = [
   {
@@ -45,6 +46,14 @@ export const routes: RouteObject[] = [
         element: (
           <Suspense fallback={<PageSkeleton label="Loading job…" />}>
             <JobDetailPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "assistant",
+        element: (
+          <Suspense fallback={<PageSkeleton label="Loading assistant…" />}>
+            <AssistantPage />
           </Suspense>
         ),
       },

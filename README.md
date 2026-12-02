@@ -839,8 +839,8 @@ frontend/src/
                card, profile gate, quick actions)
   lib/         format.ts (pure date/period formatting)
   layouts/     AppShell.tsx, navigation.ts
-               also jobs/ (search, cards, facts), skillGap/, outreach/
-  pages/       DashboardPage; lazy-loaded: ProfilePage, JobsPage, JobDetailPage; NotFoundPage, RouteErrorPage
+               also jobs/ (search, cards, facts), skillGap/, outreach/, assistant/
+  pages/       DashboardPage; lazy-loaded: ProfilePage, JobsPage, JobDetailPage, AssistantPage; NotFoundPage, RouteErrorPage
   test/        MSW server, setup, render helpers
 ```
 
@@ -988,6 +988,20 @@ nothing else.
   * The AI explanation needs a click. It replaces the text only, never the numbers.
   * Outreach drafts need a click, can be edited and copied, and are never sent or stored. Removed
     claims and missing details are listed.
+
+### Career assistant (Phase 5E)
+* **`/assistant`** shows the session's conversations (a drawer on small screens) and the open chat.
+* **History is the single source.** The backend saves every tool call with its result, so tool
+  activity, job links and drafts are built from saved messages and survive a reload. Tool records
+  are free-form JSON, so they are checked with Zod first.
+* **First message:** `POST /agent/chat` creates the conversation only if the message can be handled.
+  Later messages use `POST /agent/conversations/{id}/messages`.
+* **Older messages** (`before_seq`) are joined by number. A page that would leave a hole is dropped.
+* **Nothing is sent twice by itself,** and the typed text is kept on 409, 503, lost connections and
+  `model_error`. Without a server AI key, chats can still be read and deleted.
+* **The open chat lives above the pages,** so a user can look at a job while a reply is written. It
+  is tied to its session: a switch clears it, and late replies are ignored.
+* AI text is shown as plain text, never as HTML.
 
 ### Design system
 Tokens live in `src/index.css` (Tailwind v4 `@theme`), so each becomes a utility class
@@ -1240,7 +1254,7 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
 - [x] **Phase 5B.3 Stage 2 Resume upload** — drag-and-drop/browse upload with pre-validation, real processing statuses, separate deliberate extraction/embedding retries, session-safe
 - [x] **Phase 5B.3 Stage 3 Candidate profile** — lazy `/profile` route with stated/inferred skills and verbatim evidence, roles vs internships, projects, education, certifications, stated preferences, honest missing values
 - [x] **Phase 5B.3 Stage 4 Multiple resumes** — session-scoped active-resume selection across dashboard and profile, confirmed hard delete with fallback, vendor chunk splitting (no >500 kB chunk); 165 frontend tests
-- [ ] **Phase 5C and 5D Jobs** — search, match breakdown, opt-in AI explanation, skill gap, editable outreach drafts; 198 frontend tests (implemented, awaiting review)
-- [ ] **Phase 5E** — career assistant chat
+- [x] **Phase 5C and 5D Jobs** — search, match breakdown, opt-in AI explanation, skill gap, editable outreach drafts; 198 frontend tests
+- [ ] **Phase 5E Career assistant** — conversations, tool activity, job links, inline drafts; 232 frontend tests (implemented, awaiting review)
 - [ ] **Phase 6** — evaluation suite (P@5, R@5, NDCG@5), latency/token observability
 - [ ] **Phase 7** — Docker Compose full stack, Render/Railway deployment

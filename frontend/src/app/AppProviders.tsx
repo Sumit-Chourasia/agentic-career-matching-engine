@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ApiProvider } from "../api/ApiProvider";
 import type { ApiClient } from "../api/client";
 import { TooltipProvider } from "../components/ui/Tooltip";
+import { AssistantProvider } from "../features/assistant/assistantState";
 import { JobSearchProvider } from "../features/jobs/jobSearchState";
 import { ActiveResumeProvider } from "../features/resumes/activeResume";
 import { SessionProvider } from "../session/SessionProvider";
@@ -27,7 +28,9 @@ export function AppProviders({
         <SessionProvider store={sessionStore}>
           <ActiveResumeProvider>
             <JobSearchProvider>
-              <TooltipProvider>{children}</TooltipProvider>
+              <AssistantProvider>
+                <TooltipProvider>{children}</TooltipProvider>
+              </AssistantProvider>
             </JobSearchProvider>
           </ActiveResumeProvider>
         </SessionProvider>

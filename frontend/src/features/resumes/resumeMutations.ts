@@ -5,6 +5,7 @@ import { TIMEOUTS } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import type { ResumeOut } from "../../api/types";
 import { useSessionMutation } from "../../session/useSessionMutation";
+import { conversationKeys } from "../assistant/assistantQueries";
 import { jobKeys } from "../jobs/jobQueries";
 import { jobMatchKeys } from "../matches/jobMatchQueries";
 import { useActiveResumeSelection } from "./activeResume";
@@ -66,6 +67,8 @@ export function useDeleteResume() {
     queryClient.removeQueries({ queryKey: jobMatchKeys.resume(sessionId, resumeId) }); // profile, matches, per-job results
     queryClient.removeQueries({ queryKey: jobKeys.resumeSearches(sessionId) }); // rankings made with it
     selection.forget(resumeId);
+    // Conversations lose their link to a deleted resume.
+    void queryClient.invalidateQueries({ queryKey: conversationKeys.all(sessionId) });
     return queryClient.invalidateQueries({ queryKey: resumeKeys.list(sessionId) });
   };
   return useSessionMutation<void, ResumeOut>({

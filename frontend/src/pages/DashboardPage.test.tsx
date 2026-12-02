@@ -288,25 +288,20 @@ describe("Dashboard sessions and navigation", () => {
     expect(requested(log, "GET", "/health")[0]?.session).toBeNull(); // public endpoint
   });
 
-  it("quick actions link only to things that exist, and label future features as upcoming", async () => {
+  it("quick actions link only to things that exist", async () => {
     renderDashboard((A) => ({ [A]: { resumes: [] } }));
     const actions = section("Quick actions");
 
     const available = within(actions).getByRole("list", { name: "Available actions" });
     expect(within(available).getByRole("button", { name: /Upload a resume/ })).toBeEnabled();
     const links = within(available).getAllByRole("link");
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/jobs", "#matches", "#system-status"]);
-    for (const link of links.slice(1)) {
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/jobs", "/assistant", "#matches", "#system-status"]);
+    for (const link of links.slice(2)) {
       const target = document.getElementById(link.getAttribute("href")!.slice(1));
       expect(target).not.toBeNull();
     }
 
-    const upcoming = within(actions).getByRole("list", { name: "Upcoming features" });
-    expect(upcoming).not.toHaveTextContent("Upload a resume"); // it works now
-    expect(upcoming).not.toHaveTextContent("Discover jobs"); // it works now
-    expect(upcoming).toHaveTextContent("Career assistant");
-    expect(within(upcoming).queryByRole("link")).not.toBeInTheDocument();
-    expect(within(upcoming).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(actions).queryByText("Coming soon")).not.toBeInTheDocument(); // everything listed works
 
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");

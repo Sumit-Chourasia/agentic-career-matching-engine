@@ -40,3 +40,9 @@ export type GapItem = Schemas["GapItem"];
 export type ExistingSkill = Schemas["ExistingSkill"];
 export type OutreachRequest = Schemas["OutreachRequest"];
 export type OutreachDraft = Schemas["OutreachDraftOut"];
+
+// Career assistant (/agent/...)
+export type AgentReply = Schemas["AgentReply"];
+export type ConversationOut = Schemas["ConversationOut"];
+export type ConversationDetail = Schemas["ConversationDetail"];
+export type MessageOut = Schemas["MessageOut"];
