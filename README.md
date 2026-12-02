@@ -839,7 +839,8 @@ frontend/src/
                card, profile gate, quick actions)
   lib/         format.ts (pure date/period formatting)
   layouts/     AppShell.tsx, navigation.ts
-  pages/       DashboardPage, ProfilePage (lazy-loaded), NotFoundPage, RouteErrorPage
+               also jobs/ (search, cards, facts), skillGap/, outreach/
+  pages/       DashboardPage; lazy-loaded: ProfilePage, JobsPage, JobDetailPage; NotFoundPage, RouteErrorPage
   test/        MSW server, setup, render helpers
 ```
 
@@ -970,6 +971,23 @@ nothing else.
   TanStack Query, and Radix/Lucide in separate chunks. Vite 8 bundles with Rolldown, where Rollup's
   `manualChunks` and the `rollupOptions` name are deprecated aliases. Largest chunk: `react`,
   313 kB (99 kB gzipped); no chunk-size warning.
+
+### Jobs, match, skill gap and outreach (Phases 5C and 5D)
+* **`/jobs`** uses `POST /jobs/search` for everything, also when there is no text and no filter.
+  * It searches on submit only. A typed search costs one AI embedding request per new page, so pages
+    are cached for five minutes.
+  * A match score is shown only when a resume with an extracted profile is used. Without one, the
+    search is public and sends no session key.
+  * The page shows the search mode, all backend warnings, and whether the candidate limit was hit.
+  * The search is kept in memory while you visit a job, and cleared when the session changes.
+* **`/jobs/:jobId`** shows the job, the match, the skill gap and an outreach draft.
+  * Scores come from rules. The page scores by itself (`explain: false`) only if the resume already
+    has an embedding, because the backend would otherwise create one with Gemini.
+  * A signal that is `unknown` shows the neutral points it added; `unavailable` shows "Not counted".
+    Neither shows a score of 0.
+  * The AI explanation needs a click. It replaces the text only, never the numbers.
+  * Outreach drafts need a click, can be edited and copied, and are never sent or stored. Removed
+    claims and missing details are listed.
 
 ### Design system
 Tokens live in `src/index.css` (Tailwind v4 `@theme`), so each becomes a utility class
@@ -1218,10 +1236,11 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
 - [x] **Phase 5A.1 API readiness** — standalone outreach endpoint, single-job match endpoint (search-consistent), typed OpenAPI with documented errors and accurate session header, CORS exposes X-Request-ID (also on 500s); 316 deterministic tests
 - [x] **Phase 5B.1 Frontend foundation** — Vite + React 19 + strict TS + Tailwind v4, generated OpenAPI types, single API client (session header, timeouts, GET-only retries, typed errors), session store/provider with cache clearing, TanStack Query, live health status, app shell; 43 frontend tests
 - [x] **Phase 5B.2 Session safety + design system** — explicit per-request session ids, session-safe mutations, page remount on switch; design tokens, UI components, responsive AppShell; 83 frontend tests
-- [ ] **Phase 5B.3 Stage 1 Dashboard** — live resume overview, saved matches with an explicit AI-free match run, extracted skills and experience, shared health status (approved, not yet committed)
-- [ ] **Phase 5B.3 Stage 2 Resume upload** — drag-and-drop/browse upload with pre-validation, real processing statuses, separate deliberate extraction/embedding retries, session-safe (not yet committed)
-- [ ] **Phase 5B.3 Stage 3 Candidate profile** — lazy `/profile` route with stated/inferred skills and verbatim evidence, roles vs internships, projects, education, certifications, stated preferences, honest missing values (not yet committed)
-- [ ] **Phase 5B.3 Stage 4 Multiple resumes** — session-scoped active-resume selection across dashboard and profile, confirmed hard delete with fallback, vendor chunk splitting (no >500 kB chunk); 165 frontend tests (implemented, awaiting review)
-- [ ] **Phase 5B.3+** — resume upload, job discovery, match detail, assistant
+- [x] **Phase 5B.3 Stage 1 Dashboard** — live resume overview, saved matches with an explicit AI-free match run, extracted skills and experience, shared health status
+- [x] **Phase 5B.3 Stage 2 Resume upload** — drag-and-drop/browse upload with pre-validation, real processing statuses, separate deliberate extraction/embedding retries, session-safe
+- [x] **Phase 5B.3 Stage 3 Candidate profile** — lazy `/profile` route with stated/inferred skills and verbatim evidence, roles vs internships, projects, education, certifications, stated preferences, honest missing values
+- [x] **Phase 5B.3 Stage 4 Multiple resumes** — session-scoped active-resume selection across dashboard and profile, confirmed hard delete with fallback, vendor chunk splitting (no >500 kB chunk); 165 frontend tests
+- [ ] **Phase 5C and 5D Jobs** — search, match breakdown, opt-in AI explanation, skill gap, editable outreach drafts; 198 frontend tests (implemented, awaiting review)
+- [ ] **Phase 5E** — career assistant chat
 - [ ] **Phase 6** — evaluation suite (P@5, R@5, NDCG@5), latency/token observability
 - [ ] **Phase 7** — Docker Compose full stack, Render/Railway deployment

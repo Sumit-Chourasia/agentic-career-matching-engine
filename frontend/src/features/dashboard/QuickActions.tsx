@@ -1,4 +1,5 @@
-import { Activity, ArrowRight, Briefcase, Compass, Target, Upload, type LucideIcon } from "lucide-react";
+import { Activity, ArrowRight, Compass, MessageSquare, Sparkles, Target, Upload, type LucideIcon } from "lucide-react";
+import { Link } from "react-router";
 
 import { Badge } from "../../components/ui/Badge";
 
@@ -19,7 +20,7 @@ const AVAILABLE: (Action & { href: string })[] = [
  * links or buttons: an action that leads nowhere would be a fake feature.
  */
 const UPCOMING: (Action & { when: string })[] = [
-  { label: "Discover jobs", description: "Search and filter all listings", icon: Compass, when: "Next" },
+  { label: "Career assistant", description: "Chat about your job search", icon: MessageSquare, when: "Next" },
 ];
 
 const rowClasses = "group -mx-2 flex w-full items-center gap-3 rounded-control px-2 py-2 text-left transition-colors";
@@ -56,6 +57,12 @@ export function QuickActions({ onUpload, uploading }: { onUpload: () => void; up
             />
           </button>
         </li>
+        <li>
+          <Link to="/jobs" className={`${rowClasses} hover:bg-ink-50`}>
+            <ActionBody label="Discover jobs" description="Search and filter all listings" icon={Compass} />
+            <ArrowRight className="size-4 text-fg-subtle transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </Link>
+        </li>
         {AVAILABLE.map(({ label, description, icon, href }) => (
           <li key={label}>
             <a href={href} className={`${rowClasses} hover:bg-ink-50`}>
@@ -68,7 +75,7 @@ export function QuickActions({ onUpload, uploading }: { onUpload: () => void; up
 
       <div>
         <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-fg-subtle">
-          <Briefcase className="size-3.5" aria-hidden="true" /> Coming soon
+          <Sparkles className="size-3.5" aria-hidden="true" /> Coming soon
         </p>
         <ul className="space-y-1" aria-label="Upcoming features">
           {UPCOMING.map(({ label, description, icon: Icon, when }) => (

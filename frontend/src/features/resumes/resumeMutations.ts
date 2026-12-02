@@ -5,7 +5,8 @@ import { TIMEOUTS } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import type { ResumeOut } from "../../api/types";
 import { useSessionMutation } from "../../session/useSessionMutation";
-import { matchKeys } from "../matches/matchQueries";
+import { jobKeys } from "../jobs/jobQueries";
+import { jobMatchKeys } from "../matches/jobMatchQueries";
 import { useActiveResumeSelection } from "./activeResume";
 import { resumeKeys } from "./resumeQueries";
 
@@ -62,8 +63,8 @@ export function useDeleteResume() {
   const queryClient = useQueryClient();
   const selection = useActiveResumeSelection();
   const refreshAfter = (resumeId: string, sessionId: string) => {
-    queryClient.removeQueries({ queryKey: resumeKeys.profile(sessionId, resumeId) });
-    queryClient.removeQueries({ queryKey: matchKeys.latest(sessionId, resumeId) });
+    queryClient.removeQueries({ queryKey: jobMatchKeys.resume(sessionId, resumeId) }); // profile, matches, per-job results
+    queryClient.removeQueries({ queryKey: jobKeys.resumeSearches(sessionId) }); // rankings made with it
     selection.forget(resumeId);
     return queryClient.invalidateQueries({ queryKey: resumeKeys.list(sessionId) });
   };
@@ -87,11 +88,16 @@ export function useRetryExtraction() {
         timeoutMs: TIMEOUTS.long,
         sessionId,
       }),
-    onSuccess: (_resume, resumeId, { sessionId }) =>
-      Promise.all([
+    onSuccess: (_resume, resumeId, { sessionId }) => {
+      // The profile changed: an AI explanation of the old one must not be shown again, and every
+      // score, skill gap and ranking built on it is out of date.
+      queryClient.removeQueries({ queryKey: jobMatchKeys.explanations(sessionId, resumeId) });
+      return Promise.all([
         queryClient.invalidateQueries({ queryKey: resumeKeys.list(sessionId) }),
-        queryClient.invalidateQueries({ queryKey: resumeKeys.profile(sessionId, resumeId) }),
-      ]),
+        queryClient.invalidateQueries({ queryKey: jobMatchKeys.resume(sessionId, resumeId) }),
+        queryClient.invalidateQueries({ queryKey: jobKeys.resumeSearches(sessionId) }),
+      ]);
+    },
   });
 }
 
@@ -106,7 +112,14 @@ export function useRetryEmbedding() {
         timeoutMs: TIMEOUTS.long,
         sessionId,
       }),
-    onSuccess: (_resume, _resumeId, { sessionId }) =>
-      queryClient.invalidateQueries({ queryKey: resumeKeys.list(sessionId) }),
+    onSuccess: (_resume, resumeId, { sessionId }) => {
+      // Scores depend on the embedding.
+      queryClient.removeQueries({ queryKey: jobMatchKeys.explanations(sessionId, resumeId) });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: resumeKeys.list(sessionId) }),
+        queryClient.invalidateQueries({ queryKey: jobMatchKeys.scores(sessionId, resumeId) }),
+        queryClient.invalidateQueries({ queryKey: jobKeys.resumeSearches(sessionId) }),
+      ]);
+    },
   });
 }

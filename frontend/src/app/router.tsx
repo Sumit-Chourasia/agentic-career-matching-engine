@@ -14,6 +14,9 @@ import { RouteErrorPage } from "../pages/RouteErrorPage";
  */
 const ProfilePage = lazy(() => import("../pages/ProfilePage").then((m) => ({ default: m.ProfilePage })));
 
+const JobsPage = lazy(() => import("../pages/JobsPage").then((m) => ({ default: m.JobsPage })));
+const JobDetailPage = lazy(() => import("../pages/JobDetailPage").then((m) => ({ default: m.JobDetailPage })));
+
 export const routes: RouteObject[] = [
   {
     path: "/",
@@ -26,6 +29,22 @@ export const routes: RouteObject[] = [
         element: (
           <Suspense fallback={<PageSkeleton label="Loading profile…" />}>
             <ProfilePage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "jobs",
+        element: (
+          <Suspense fallback={<PageSkeleton label="Loading jobs…" />}>
+            <JobsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "jobs/:jobId",
+        element: (
+          <Suspense fallback={<PageSkeleton label="Loading job…" />}>
+            <JobDetailPage />
           </Suspense>
         ),
       },

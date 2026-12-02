@@ -130,7 +130,7 @@ describe("Dashboard", () => {
     expect(within(second).queryByRole("list")).not.toBeInTheDocument();
 
     expect(within(matches).getByText(/top 2 of 220 candidate jobs/)).toBeInTheDocument();
-    expect(within(matches).queryByRole("link")).not.toBeInTheDocument(); // no job detail route exists yet
+    expect(within(matches).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/jobs/1", "/jobs/2"]);
   });
 
   it("offers an explicit, AI-free match run when none exists, and never starts one by itself", async () => {
@@ -295,15 +295,16 @@ describe("Dashboard sessions and navigation", () => {
     const available = within(actions).getByRole("list", { name: "Available actions" });
     expect(within(available).getByRole("button", { name: /Upload a resume/ })).toBeEnabled();
     const links = within(available).getAllByRole("link");
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["#matches", "#system-status"]);
-    for (const link of links) {
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/jobs", "#matches", "#system-status"]);
+    for (const link of links.slice(1)) {
       const target = document.getElementById(link.getAttribute("href")!.slice(1));
       expect(target).not.toBeNull();
     }
 
     const upcoming = within(actions).getByRole("list", { name: "Upcoming features" });
     expect(upcoming).not.toHaveTextContent("Upload a resume"); // it works now
-    expect(upcoming).toHaveTextContent("Discover jobs");
+    expect(upcoming).not.toHaveTextContent("Discover jobs"); // it works now
+    expect(upcoming).toHaveTextContent("Career assistant");
     expect(within(upcoming).queryByRole("link")).not.toBeInTheDocument();
     expect(within(upcoming).queryByRole("button")).not.toBeInTheDocument();
 

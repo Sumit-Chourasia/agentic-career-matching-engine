@@ -13,6 +13,14 @@ export function Input({ className, ...props }: ComponentPropsWithRef<"input">) {
   return <input className={cx(inputClasses, className)} {...props} />;
 }
 
+export function Select({ className, ...props }: ComponentPropsWithRef<"select">) {
+  return <select className={cx(inputClasses, "pr-8", className)} {...props} />;
+}
+
+export function Textarea({ className, ...props }: ComponentPropsWithRef<"textarea">) {
+  return <textarea className={cx(inputClasses, "h-auto min-h-40 py-2 leading-relaxed", className)} {...props} />;
+}
+
 interface FieldProps {
   label: ReactNode;
   /** Help text under the control, linked with aria-describedby. */

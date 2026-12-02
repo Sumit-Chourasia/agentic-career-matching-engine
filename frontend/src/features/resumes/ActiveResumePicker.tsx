@@ -10,10 +10,13 @@ export function ActiveResumePicker({
   resumes,
   activeId,
   onSelect,
+  noResume,
 }: {
   resumes: ResumeOut[];
   activeId: string;
   onSelect: (resumeId: string) => void;
+  /** Adds a "no resume" choice (job search can run without one). */
+  noResume?: { label: string; selected: boolean; onSelect: () => void };
 }) {
   const id = useId();
   return (
@@ -23,8 +26,8 @@ export function ActiveResumePicker({
       </label>
       <select
         id={id}
-        value={activeId}
-        onChange={(e) => onSelect(e.target.value)}
+        value={noResume?.selected ? "" : activeId}
+        onChange={(e) => (e.target.value === "" ? noResume?.onSelect() : onSelect(e.target.value))}
         className={cx(inputClasses, "w-full pr-8 sm:w-72")}
       >
         {resumes.map((r, i) => (
@@ -33,6 +36,7 @@ export function ActiveResumePicker({
             {i === 0 ? " (newest)" : ""}
           </option>
         ))}
+        {noResume && <option value="">{noResume.label}</option>}
       </select>
     </div>
   );

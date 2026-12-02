@@ -23,3 +23,20 @@ export type Education = Schemas["Education"];
 export type MatchRequest = Schemas["MatchRequest"];
 export type MatchResponse = Schemas["MatchResponse"];
 export type MatchResult = Schemas["MatchResult"];
+
+// Jobs and search (GET /jobs/{id}, POST /jobs/search)
+export type JobOut = Schemas["JobOut"];
+export type SearchRequest = Schemas["SearchRequest"];
+export type SearchFilters = Schemas["SearchFilters"];
+export type SearchResponse = Schemas["SearchResponse"];
+export type RankedJob = Schemas["RankedJob"];
+export type SignalOut = Schemas["SignalOut"];
+
+// One job for one resume (match, skill gap, outreach draft)
+export type SingleJobMatchRequest = Schemas["SingleJobMatchRequest"];
+export type SingleJobMatchResponse = Schemas["SingleJobMatchResponse"];
+export type SkillGapReport = Schemas["SkillGapReport"];
+export type GapItem = Schemas["GapItem"];
+export type ExistingSkill = Schemas["ExistingSkill"];
+export type OutreachRequest = Schemas["OutreachRequest"];
+export type OutreachDraft = Schemas["OutreachDraftOut"];

@@ -1,4 +1,4 @@
-import { LayoutDashboard, type LucideIcon, UserRound } from "lucide-react";
+import { BriefcaseBusiness, LayoutDashboard, type LucideIcon, UserRound } from "lucide-react";
 
 export interface NavItem {
   to: string;
@@ -14,5 +14,6 @@ export interface NavItem {
  */
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/jobs", label: "Jobs", icon: BriefcaseBusiness },
   { to: "/profile", label: "Profile", icon: UserRound },
 ];
