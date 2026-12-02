@@ -1,3 +1,5 @@
+# Full stack: docker compose up --build   ->   http://localhost:8080
+# Ports are open to this computer only. Values come from .env (see .env.example).
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -8,7 +10,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
       POSTGRES_DB: ${POSTGRES_DB:-career}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      # Both forms of "localhost": on Windows, psycopg hung when only the first was open.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+      - "[::1]:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +20,36 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  backend:
+    build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # The password is part of a URL here: use only letters, digits, "-" and "_" in it.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-career}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-career}
+      ENVIRONMENT: production
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://localhost:5173}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-3.8-flash}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      EMBEDDING_MAX_TEXTS_PER_MINUTE: ${EMBEDDING_MAX_TEXTS_PER_MINUTE:-90}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
 
 volumes:
   pgdata:

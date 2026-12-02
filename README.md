@@ -81,7 +81,7 @@ Design rules that the code follows:
 |---|---|---|
 | API | Python 3.12+ (3.14 locally), FastAPI, Pydantic v2 | |
 | DB | PostgreSQL 17, pgvector 0.8.7, SQLAlchemy 2, Alembic | `pgvector/pgvector:pg17` image |
-| Chat model | `gemini-3.8-flash` (env `GEMINI_CHAT_MODEL`) | Verified current against Google docs, Nov 2026 |
+| Chat model | `gemini-3.8-flash` (env `GEMINI_CHAT_MODEL`) | Listed as stable by Google, checked 2 Dec 2026 (`gemini-2.5-flash` is deprecated) |
 | Embeddings | `gemini-embedding-001` @ 768 dims (env) | See [why](#why-gemini-embedding-001-at-768-dimensions) |
 | SDK | `google-genai` 2.8.0 | `client.models.embed_content` |
 | Tests | pytest, HTTPX/TestClient, real Postgres | |
@@ -303,6 +303,24 @@ Findings that changed the code:
 * **`shm_size: 512mb`** added to Compose: parallel HNSW builds failed with Docker's 64 MB `/dev/shm`.
 
 On the 220-job demo set, the planner correctly prefers a sequential scan; HNSW only matters at scale.
+
+### Search quality benchmark (no AI calls)
+
+`cd backend && python -m scripts.eval_retrieval` runs the real search code on the 220 demo jobs and
+writes `backend/reports/retrieval_benchmark.json` and `.md`. Measured on 2026-12-02
+(Windows AMD64, Python 3.14.2, PostgreSQL 17.12 (Debian 17.12-1.pgdg12+1); 8 queries, 50 timed runs each):
+
+| Ranking | Precision@5 | Recall@5 | NDCG@5 | p50 | p95 |
+|---|---|---|---|---|---|
+| App default (all five signals) | 1.000 | 0.146 (best possible 0.146) | 1.000 | 14.4 ms | 20.9 ms |
+| Keyword relevance only | 1.000 | 0.146 (best possible 0.146) | 1.000 | 14.1 ms | 20.8 ms |
+| Baseline: newest jobs, query ignored | 0.225 | 0.028 (best possible 0.146) | 0.234 | 8.4 ms | 10.9 ms |
+
+* **This is keyword search only.** Semantic (Gemini) search is **not measured**.
+* **The test is easy.** The queries reuse words from the templated demo jobs, so a perfect score does
+  not predict quality on real job ads.
+* Recall@5 is low because most queries have 20 to 60 relevant jobs and only 5 are shown.
+* Latency is for one user and does not include HTTP.
 
 ## Resume intelligence
 
@@ -773,6 +791,45 @@ python -m venv .venv
 ```
 
 Full `docker compose up --build` (backend + frontend) arrives in Phase 7.
+
+## Run everything with Docker
+
+```bash
+cp .env.example .env              # set POSTGRES_PASSWORD; GEMINI_API_KEY is optional
+docker compose up --build -d --wait
+docker compose exec backend python -m scripts.seed   # once: loads the 220 demo jobs
+```
+
+Open <http://localhost:8080>. API docs: <http://localhost:8000/docs>.
+
+* **db** (PostgreSQL + pgvector) → **backend** (updates the database, then serves the API) →
+  **frontend** (Nginx). Each starts only when the one before it is healthy.
+* Nginx serves the pages and forwards `/api/...` to the backend, so the browser sees one address.
+* Ports are open to this computer only. Both app containers run without root.
+* With a `GEMINI_API_KEY`, the seed step also creates job embeddings, which uses Gemini quota.
+* `docker compose down` stops everything and keeps the data. Adding `-v` **deletes the data**.
+* The database password is set when the database is first created; changing it in `.env` later is not enough.
+
+## Deployment
+
+`render.yaml` describes a Render setup: database, API (Docker) and static frontend. **It has not been
+deployed or tested on Render.** Check Render's current plans and prices first.
+
+1. Push the repository to GitHub. Make sure `.env` is not in it.
+2. In Render choose **New → Blueprint** and pick the repository.
+3. Enter `GEMINI_API_KEY` (or leave it empty), and for now guess the two addresses:
+   `CORS_ORIGINS` = the frontend's address, `VITE_API_BASE_URL` = the API's address.
+   Use `https://` and no slash at the end.
+4. When Render shows the real addresses, correct those two values. Then **rebuild the frontend**:
+   its API address is fixed when it is built.
+5. Open a shell on the API service and run `python -m scripts.seed` once.
+6. Check `https://<api>/health`: `status` must be `ok` and `jobs` must be 220.
+
+Before real users:
+* **Keep one API instance.** Migrations run at start, and AI pacing is counted per process.
+* **There is no login and no rate limit.** Anyone who can reach the site can use your Gemini quota, so
+  set a spending limit at Google or put access control in front.
+* **Set up database backups.**
 
 ## Gemini quotas, retries and timeouts
 
@@ -1255,6 +1312,7 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
 - [x] **Phase 5B.3 Stage 3 Candidate profile** — lazy `/profile` route with stated/inferred skills and verbatim evidence, roles vs internships, projects, education, certifications, stated preferences, honest missing values
 - [x] **Phase 5B.3 Stage 4 Multiple resumes** — session-scoped active-resume selection across dashboard and profile, confirmed hard delete with fallback, vendor chunk splitting (no >500 kB chunk); 165 frontend tests
 - [x] **Phase 5C and 5D Jobs** — search, match breakdown, opt-in AI explanation, skill gap, editable outreach drafts; 198 frontend tests
-- [ ] **Phase 5E Career assistant** — conversations, tool activity, job links, inline drafts; 232 frontend tests (implemented, awaiting review)
-- [ ] **Phase 6** — evaluation suite (P@5, R@5, NDCG@5), latency/token observability
-- [ ] **Phase 7** — Docker Compose full stack, Render/Railway deployment
+- [x] **Phase 5E Career assistant** — conversations, tool activity, job links, inline drafts; 232 frontend tests
+- [ ] **Phase 6** — offline keyword-search benchmark (P@5, R@5, NDCG@5, latency); 325 backend and 235 frontend tests (implemented, awaiting review)
+  - [ ] Live Gemini semantic evaluation (not run)
+- [ ] **Phase 7** — Docker Compose full stack (tested locally), Render blueprint (not deployed; awaiting review)

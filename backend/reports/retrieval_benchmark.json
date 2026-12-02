@@ -1,0 +1,449 @@
+{
+  "generated_at": "2026-12-02T08:14:48+00:00",
+  "mode": "lexical",
+  "gemini_calls": 0,
+  "semantic_search": "NOT MEASURED (needs Gemini query embeddings)",
+  "fixed_today": "2026-11-28",
+  "k": 5,
+  "dataset": {
+    "jobs": 220,
+    "queries": 8,
+    "synthetic": true
+  },
+  "machine": "Windows AMD64, Python 3.14.2, PostgreSQL 17.12 (Debian 17.12-1.pgdg12+1)",
+  "results": {
+    "App default (all five signals)": {
+      "precision_at_5": 1.0,
+      "recall_at_5": 0.146,
+      "best_possible_recall_at_5": 0.146,
+      "ndcg_at_5": 1.0,
+      "chance_precision_at_5": 0.182,
+      "latency_ms": {
+        "p50": 14.37,
+        "p95": 20.85,
+        "samples": 400
+      },
+      "queries": [
+        {
+          "query": "training and deploying deep learning models with PyTorch, monitoring model drift",
+          "relevant_jobs": 40,
+          "precision": 1.0,
+          "recall": 0.125,
+          "best_possible_recall": 0.125,
+          "ndcg": 1.0,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Machine Learning Engineer",
+            "Machine Learning Engineer",
+            "Machine Learning Engineer",
+            "Machine Learning Engineer",
+            "Machine Learning Engineer Intern"
+          ]
+        },
+        {
+          "query": "infrastructure as code, Kubernetes clusters, CI/CD pipelines and on-call reliability",
+          "relevant_jobs": 40,
+          "precision": 1.0,
+          "recall": 0.125,
+          "best_possible_recall": 0.125,
+          "ndcg": 1.0,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Junior DevOps Engineer",
+            "Senior DevOps Engineer",
+            "Junior DevOps Engineer",
+            "Junior DevOps Engineer",
+            "DevOps Engineer"
+          ]
+        },
+        {
+          "query": "building accessible user interfaces in React and TypeScript from Figma designs",
+          "relevant_jobs": 40,
+          "precision": 1.0,
+          "recall": 0.125,
+          "best_possible_recall": 0.125,
+          "ndcg": 1.0,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Senior Frontend Engineer",
+            "Frontend Engineer Intern",
+            "Senior Frontend Engineer",
+            "Frontend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        },
+        {
+          "query": "batch and streaming data pipelines feeding the analytics warehouse with Airflow and Spark",
+          "relevant_jobs": 20,
+          "precision": 1.0,
+          "recall": 0.25,
+          "best_possible_recall": 0.25,
+          "ndcg": 1.0,
+          "chance_precision": 0.09090909090909091,
+          "top_titles": [
+            "Data Engineer Intern",
+            "Data Engineer",
+            "Data Engineer",
+            "Junior Data Engineer",
+            "Senior Data Engineer"
+          ]
+        },
+        {
+          "query": "retrieval-augmented generation over documents with LLM evaluation and tool-calling agents",
+          "relevant_jobs": 20,
+          "precision": 1.0,
+          "recall": 0.25,
+          "best_possible_recall": 0.25,
+          "ndcg": 1.0,
+          "chance_precision": 0.09090909090909091,
+          "top_titles": [
+            "AI Engineer",
+            "Senior AI Engineer",
+            "AI Engineer",
+            "Staff AI Engineer",
+            "Junior AI Engineer"
+          ]
+        },
+        {
+          "query": "Spring Boot microservices processing high transaction volumes with JPA and Kafka",
+          "relevant_jobs": 60,
+          "precision": 1.0,
+          "recall": 0.08333333333333333,
+          "best_possible_recall": 0.08333333333333333,
+          "ndcg": 1.0,
+          "chance_precision": 0.2727272727272727,
+          "top_titles": [
+            "Staff Java Developer",
+            "Java Developer",
+            "Junior Java Developer",
+            "Java Developer Intern",
+            "Senior Java Developer"
+          ]
+        },
+        {
+          "query": "designing multi-account cloud landing zones, VPC networking and disaster recovery",
+          "relevant_jobs": 40,
+          "precision": 1.0,
+          "recall": 0.125,
+          "best_possible_recall": 0.125,
+          "ndcg": 1.0,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Senior Cloud Engineer",
+            "Junior Cloud Engineer",
+            "Senior Cloud Engineer",
+            "Senior Cloud Engineer",
+            "Senior Cloud Engineer"
+          ]
+        },
+        {
+          "query": "automating internal workflows with typed Python, Django and pytest",
+          "relevant_jobs": 60,
+          "precision": 1.0,
+          "recall": 0.08333333333333333,
+          "best_possible_recall": 0.08333333333333333,
+          "ndcg": 1.0,
+          "chance_precision": 0.2727272727272727,
+          "top_titles": [
+            "Python Developer",
+            "Junior Python Developer",
+            "Python Developer Intern",
+            "Senior Python Developer",
+            "Python Developer Intern"
+          ]
+        }
+      ]
+    },
+    "Keyword relevance only": {
+      "precision_at_5": 1.0,
+      "recall_at_5": 0.146,
+      "best_possible_recall_at_5": 0.146,
+      "ndcg_at_5": 1.0,
+      "chance_precision_at_5": 0.182,
+      "latency_ms": {
+        "p50": 14.14,
+        "p95": 20.79,
+        "samples": 400
+      },
+      "queries": [
+        {
+          "query": "training and deploying deep learning models with PyTorch, monitoring model drift",
+          "relevant_jobs": 40,
+          "precision": 1.0,
+          "recall": 0.125,
+          "best_possible_recall": 0.125,
+          "ndcg": 1.0,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Machine Learning Engineer",
+            "Machine Learning Engineer",
+            "Machine Learning Engineer",
+            "Senior Machine Learning Engineer",
+            "Junior Machine Learning Engineer"
+          ]
+        },
+        {
+          "query": "infrastructure as code, Kubernetes clusters, CI/CD pipelines and on-call reliability",
+          "relevant_jobs": 40,
+          "precision": 1.0,
+          "recall": 0.125,
+          "best_possible_recall": 0.125,
+          "ndcg": 1.0,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Junior DevOps Engineer",
+            "Senior DevOps Engineer",
+            "Junior DevOps Engineer",
+            "Staff DevOps Engineer",
+            "Junior DevOps Engineer"
+          ]
+        },
+        {
+          "query": "building accessible user interfaces in React and TypeScript from Figma designs",
+          "relevant_jobs": 40,
+          "precision": 1.0,
+          "recall": 0.125,
+          "best_possible_recall": 0.125,
+          "ndcg": 1.0,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Senior Frontend Engineer",
+            "Junior Frontend Engineer",
+            "Frontend Engineer",
+            "Frontend Engineer Intern",
+            "Senior Frontend Engineer"
+          ]
+        },
+        {
+          "query": "batch and streaming data pipelines feeding the analytics warehouse with Airflow and Spark",
+          "relevant_jobs": 20,
+          "precision": 1.0,
+          "recall": 0.25,
+          "best_possible_recall": 0.25,
+          "ndcg": 1.0,
+          "chance_precision": 0.09090909090909091,
+          "top_titles": [
+            "Data Engineer Intern",
+            "Data Engineer Intern",
+            "Data Engineer",
+            "Senior Data Engineer",
+            "Junior Data Engineer"
+          ]
+        },
+        {
+          "query": "retrieval-augmented generation over documents with LLM evaluation and tool-calling agents",
+          "relevant_jobs": 20,
+          "precision": 1.0,
+          "recall": 0.25,
+          "best_possible_recall": 0.25,
+          "ndcg": 1.0,
+          "chance_precision": 0.09090909090909091,
+          "top_titles": [
+            "AI Engineer",
+            "Senior AI Engineer",
+            "AI Engineer",
+            "Staff AI Engineer",
+            "Junior AI Engineer"
+          ]
+        },
+        {
+          "query": "Spring Boot microservices processing high transaction volumes with JPA and Kafka",
+          "relevant_jobs": 60,
+          "precision": 1.0,
+          "recall": 0.08333333333333333,
+          "best_possible_recall": 0.08333333333333333,
+          "ndcg": 1.0,
+          "chance_precision": 0.2727272727272727,
+          "top_titles": [
+            "Staff Java Developer",
+            "Java Developer",
+            "Junior Java Developer",
+            "Java Developer",
+            "Java Developer Intern"
+          ]
+        },
+        {
+          "query": "designing multi-account cloud landing zones, VPC networking and disaster recovery",
+          "relevant_jobs": 40,
+          "precision": 1.0,
+          "recall": 0.125,
+          "best_possible_recall": 0.125,
+          "ndcg": 1.0,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Junior Cloud Engineer",
+            "Senior Cloud Engineer",
+            "Senior Cloud Engineer",
+            "Senior Cloud Engineer",
+            "Senior Cloud Engineer"
+          ]
+        },
+        {
+          "query": "automating internal workflows with typed Python, Django and pytest",
+          "relevant_jobs": 60,
+          "precision": 1.0,
+          "recall": 0.08333333333333333,
+          "best_possible_recall": 0.08333333333333333,
+          "ndcg": 1.0,
+          "chance_precision": 0.2727272727272727,
+          "top_titles": [
+            "Python Developer Intern",
+            "Python Developer Intern",
+            "Python Developer",
+            "Senior Python Developer",
+            "Senior Python Developer"
+          ]
+        }
+      ]
+    },
+    "Baseline: newest jobs, query ignored": {
+      "precision_at_5": 0.225,
+      "recall_at_5": 0.028,
+      "best_possible_recall_at_5": 0.146,
+      "ndcg_at_5": 0.234,
+      "chance_precision_at_5": 0.182,
+      "latency_ms": {
+        "p50": 8.43,
+        "p95": 10.87,
+        "samples": 400
+      },
+      "queries": [
+        {
+          "query": "training and deploying deep learning models with PyTorch, monitoring model drift",
+          "relevant_jobs": 40,
+          "precision": 0.2,
+          "recall": 0.025,
+          "best_possible_recall": 0.125,
+          "ndcg": 0.21398626473452756,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Full Stack Engineer Intern",
+            "Junior AI Engineer",
+            "DevOps Engineer",
+            "Senior Backend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        },
+        {
+          "query": "infrastructure as code, Kubernetes clusters, CI/CD pipelines and on-call reliability",
+          "relevant_jobs": 40,
+          "precision": 0.2,
+          "recall": 0.025,
+          "best_possible_recall": 0.125,
+          "ndcg": 0.16958010263680806,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Full Stack Engineer Intern",
+            "Junior AI Engineer",
+            "DevOps Engineer",
+            "Senior Backend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        },
+        {
+          "query": "building accessible user interfaces in React and TypeScript from Figma designs",
+          "relevant_jobs": 40,
+          "precision": 0.4,
+          "recall": 0.05,
+          "best_possible_recall": 0.125,
+          "ndcg": 0.4703652827859579,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Full Stack Engineer Intern",
+            "Junior AI Engineer",
+            "DevOps Engineer",
+            "Senior Backend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        },
+        {
+          "query": "batch and streaming data pipelines feeding the analytics warehouse with Airflow and Spark",
+          "relevant_jobs": 20,
+          "precision": 0.0,
+          "recall": 0.0,
+          "best_possible_recall": 0.25,
+          "ndcg": 0.0,
+          "chance_precision": 0.09090909090909091,
+          "top_titles": [
+            "Full Stack Engineer Intern",
+            "Junior AI Engineer",
+            "DevOps Engineer",
+            "Senior Backend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        },
+        {
+          "query": "retrieval-augmented generation over documents with LLM evaluation and tool-calling agents",
+          "relevant_jobs": 20,
+          "precision": 0.2,
+          "recall": 0.05,
+          "best_possible_recall": 0.25,
+          "ndcg": 0.21398626473452756,
+          "chance_precision": 0.09090909090909091,
+          "top_titles": [
+            "Full Stack Engineer Intern",
+            "Junior AI Engineer",
+            "DevOps Engineer",
+            "Senior Backend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        },
+        {
+          "query": "Spring Boot microservices processing high transaction volumes with JPA and Kafka",
+          "relevant_jobs": 60,
+          "precision": 0.2,
+          "recall": 0.016666666666666666,
+          "best_possible_recall": 0.08333333333333333,
+          "ndcg": 0.14606834984270645,
+          "chance_precision": 0.2727272727272727,
+          "top_titles": [
+            "Full Stack Engineer Intern",
+            "Junior AI Engineer",
+            "DevOps Engineer",
+            "Senior Backend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        },
+        {
+          "query": "designing multi-account cloud landing zones, VPC networking and disaster recovery",
+          "relevant_jobs": 40,
+          "precision": 0.2,
+          "recall": 0.025,
+          "best_possible_recall": 0.125,
+          "ndcg": 0.16958010263680806,
+          "chance_precision": 0.18181818181818182,
+          "top_titles": [
+            "Full Stack Engineer Intern",
+            "Junior AI Engineer",
+            "DevOps Engineer",
+            "Senior Backend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        },
+        {
+          "query": "automating internal workflows with typed Python, Django and pytest",
+          "relevant_jobs": 60,
+          "precision": 0.4,
+          "recall": 0.03333333333333333,
+          "best_possible_recall": 0.08333333333333333,
+          "ndcg": 0.48522855511632257,
+          "chance_precision": 0.2727272727272727,
+          "top_titles": [
+            "Full Stack Engineer Intern",
+            "Junior AI Engineer",
+            "DevOps Engineer",
+            "Senior Backend Engineer",
+            "Frontend Engineer Intern"
+          ]
+        }
+      ]
+    }
+  },
+  "limitations": [
+    "Only 8 queries, all over synthetic, templated jobs: do not generalise to real listings.",
+    "Relevance is decided by job title, a rough stand-in for human judgement.",
+    "The test is easy: the queries reuse many words of the templated job texts, so keyword search finds them. A perfect score here does not show how well the app handles different wording.",
+    "Recall@5 is limited by k=5, because most queries have far more than 5 relevant jobs.",
+    "Latency covers the search function and database for one caller, not HTTP or concurrent load."
+  ]
+}

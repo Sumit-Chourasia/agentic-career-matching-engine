@@ -90,6 +90,16 @@ class Settings(BaseSettings):
             return [o.strip() for o in v.split(",") if o.strip()]
         return v
 
+    @field_validator("database_url", "test_database_url")
+    @classmethod
+    def _use_psycopg3(cls, v: str) -> str:
+        """Hosts (Render, Railway) hand out postgres:// or postgresql:// URLs, which SQLAlchemy
+        would open with psycopg2 -- not installed here."""
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v.removeprefix(prefix)
+        return v
+
     @field_validator("gemini_api_key", "admin_token", mode="before")
     @classmethod
     def _empty_is_none(cls, v: object) -> object:

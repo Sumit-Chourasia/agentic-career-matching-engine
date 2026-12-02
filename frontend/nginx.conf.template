@@ -1,0 +1,41 @@
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    # Same-site API only ("connect-src 'self'"). Radix needs inline styles; scripts never are.
+    add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    gzip on;
+    gzip_types text/css application/javascript text/javascript application/json image/svg+xml;
+
+    # API: /api/health -> backend /health
+    location /api/ {
+        # Docker's DNS, looked up again every 10 s, so a recreated backend is found.
+        resolver 127.0.0.11 valid=10s;
+        set $backend ${BACKEND_URL};
+        rewrite ^/api(/.*)$ $1 break;
+        proxy_pass $backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        client_max_body_size 6m;      # 5 MB resumes plus form overhead; the backend has the exact limit
+        proxy_read_timeout 310s;      # AI requests: the app itself waits up to 300 s
+    }
+
+    # Built files have a hash in their name, so they never change.
+    location /assets/ {
+        try_files $uri =404;
+        expires 1y;
+    }
+
+    # Every other path is a page of the single-page app (/profile, /jobs/42, /assistant, ...).
+    location / {
+        try_files $uri /index.html;
+        expires -1;
+    }
+}
