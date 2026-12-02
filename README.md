@@ -4,11 +4,10 @@ An AI career platform: upload a resume, get it parsed into a structured profile,
 hybrid (semantic + SQL) retrieval, see a transparent match score for every job, and talk to a
 stateful agent that can search, analyse skill gaps and draft outreach.
 
-> **Status: backend complete through Phase 5A.1; frontend foundation (Phase 5B.1) in place.**
-> Backend, database, ingestion, hybrid retrieval, ranking, resume intelligence and the stateful
-> career agent are implemented and tested. The React frontend currently has its foundation: API
-> client, session handling, live backend status and an app shell. Product screens, evaluation and
-> deployment are still to come — sections for them below are marked *planned*.
+> **Status: the full-stack application is complete.** That covers the FastAPI backend, the React +
+> TypeScript frontend, the retrieval benchmarks and the Docker Compose stack. **325 backend tests and
+> 235 frontend tests pass.** Semantic search quality is not measured yet, and the app has not been
+> deployed to Render.
 >
 > **No live Gemini check has passed yet.** A key is configured in development. Earlier live runs
 > (before the resilience changes) failed on free-tier quota (429) and service availability
@@ -32,6 +31,8 @@ stateful agent that can search, analyse skill gaps and draft outreach.
 - [Frontend](#frontend)
 - [API](#api)
 - [Local setup](#local-setup)
+- [Run everything with Docker](#run-everything-with-docker)
+- [Deployment](#deployment)
 - [Testing](#testing)
 - [Known limitations / technical debt](#known-limitations--technical-debt)
 - [Project checklist](#project-checklist)
@@ -40,7 +41,7 @@ stateful agent that can search, analyse skill gaps and draft outreach.
 
 ```mermaid
 flowchart LR
-    UI[React SPA<br/><i>planned</i>] -->|HTTPS JSON| API[FastAPI]
+    UI[React SPA] -->|HTTPS JSON| API[FastAPI]
     API --> ING[Ingestion service]
     API --> RET[Retrieval service]
     RET --> RANK[Ranking service<br/>pure, deterministic]
@@ -81,7 +82,7 @@ Design rules that the code follows:
 |---|---|---|
 | API | Python 3.12+ (3.14 locally), FastAPI, Pydantic v2 | |
 | DB | PostgreSQL 17, pgvector 0.8.7, SQLAlchemy 2, Alembic | `pgvector/pgvector:pg17` image |
-| Chat model | `gemini-3.8-flash` (env `GEMINI_CHAT_MODEL`) | Listed as stable by Google, checked 2 Dec 2026 (`gemini-2.5-flash` is deprecated) |
+| Chat model | `gemini-3.8-flash` (env `GEMINI_CHAT_MODEL`) | Listed as stable by Google, checked 2 Dec 2026. `gemini-3.5-flash-lite` is a lighter alternative (not tested with this app) |
 | Embeddings | `gemini-embedding-001` @ 768 dims (env) | See [why](#why-gemini-embedding-001-at-768-dimensions) |
 | SDK | `google-genai` 2.8.0 | `client.models.embed_content` |
 | Tests | pytest, HTTPX/TestClient, real Postgres | |
@@ -292,8 +293,7 @@ Measured on the development machine (Windows 11, Docker Desktop, 12 cores) with 
 \* `EXPLAIN (ANALYZE)` of the exact statement the app runs. **Client-observed** latency from the
 Windows host adds a fixed ~50 ms per vector query. I traced this with cProfile (all time spent
 blocked in socket `select`) and confirmed it by running the same query *inside* the container
-(~3 ms). It's Docker Desktop's port forwarding of the ~9 KB vector parameter, not Postgres; to be
-re-measured with the backend inside Compose in Phase 7.
+(~3 ms). It's Docker Desktop's port forwarding of the ~9 KB vector parameter, not Postgres; this has not been re-measured with the backend inside Compose.
 
 Findings that changed the code:
 * **Pool 200 → 100.** At 20k rows and `ef_search=200`, the planner sometimes flipped to a 110 ms
@@ -790,7 +790,15 @@ python -m venv .venv
 .venv/Scripts/uvicorn app.main:app --reload
 ```
 
-Full `docker compose up --build` (backend + frontend) arrives in Phase 7.
+In a second terminal, start the frontend (<http://localhost:5173>):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Or run everything in containers, as described next.
 
 ## Run everything with Docker
 
@@ -877,10 +885,8 @@ stores the remaining jobs with embeddings pending, and tells you to re-run it la
 It talks **only** to the FastAPI backend: no API keys or secrets exist in the browser, and only
 `VITE_*` variables are bundled.
 
-**Phase 5B.1 (foundation) contains:** the API client, generated API types, session handling,
-TanStack Query setup, live backend status, and a minimal routed shell. Product screens (resume
-upload, job discovery, matching, assistant) arrive in later phases. The dashboard (below) shows
-only live backend data, never sample data.
+It has five screens: dashboard, jobs, job details, profile and career assistant. They show only live
+backend data, never sample data.
 
 ```
 frontend/src/
@@ -953,8 +959,7 @@ Every number and label on the dashboard comes from the backend. There is no demo
 * **States:** every section has loading skeletons, an empty state, and an error state with retry.
   401 is explained in user terms. Each section has its own error boundary, so one failure doesn't
   blank the page.
-* **Honest navigation:** quick actions link only to things that exist. Job discovery is listed as
-  upcoming, not as a button.
+* **Honest navigation:** quick actions link only to things that exist.
 
 ### Resume upload (Phase 5B.3 Stage 2)
 * **The backend processes a resume inside the upload request.** `POST /resumes/upload` validates
@@ -1248,7 +1253,7 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
   indexes per remote type.
 * **Seniority rules exist twice.** They're in Python (ingest) and as a frozen SQL backfill in
   migration 0002. A one-off check confirmed they agree on all 220 seed jobs.
-* **No query-embedding cache.** Repeated identical queries pay for another embedding call (Phase 6).
+* **No query-embedding cache.** Repeated identical queries pay for another embedding call.
 * **Gemini extraction and explanations are unverified against the real API.** Prompt quality,
   `response_json_schema` acceptance of the nested schema, and real token costs need the live tests.
 * **No OCR.** Scanned PDFs are rejected with `ocr_required`.
@@ -1313,6 +1318,7 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
 - [x] **Phase 5B.3 Stage 4 Multiple resumes** — session-scoped active-resume selection across dashboard and profile, confirmed hard delete with fallback, vendor chunk splitting (no >500 kB chunk); 165 frontend tests
 - [x] **Phase 5C and 5D Jobs** — search, match breakdown, opt-in AI explanation, skill gap, editable outreach drafts; 198 frontend tests
 - [x] **Phase 5E Career assistant** — conversations, tool activity, job links, inline drafts; 232 frontend tests
-- [ ] **Phase 6** — offline keyword-search benchmark (P@5, R@5, NDCG@5, latency); 325 backend and 235 frontend tests (implemented, awaiting review)
+- [x] **Phase 6** — offline keyword-search benchmark (P@5, R@5, NDCG@5, latency); 325 backend and 235 frontend tests
   - [ ] Live Gemini semantic evaluation (not run)
-- [ ] **Phase 7** — Docker Compose full stack (tested locally), Render blueprint (not deployed; awaiting review)
+- [x] **Phase 7** — Docker Compose full stack (tested locally), Render blueprint
+  - [ ] Render deployment (not run)
