@@ -822,8 +822,8 @@ It talks **only** to the FastAPI backend: no API keys or secrets exist in the br
 
 **Phase 5B.1 (foundation) contains:** the API client, generated API types, session handling,
 TanStack Query setup, live backend status, and a minimal routed shell. Product screens (resume
-upload, job discovery, matching, assistant) arrive in later phases. The dashboard page says so and
-shows only live backend status, with no sample data.
+upload, job discovery, matching, assistant) arrive in later phases. The dashboard (below) shows
+only live backend data, never sample data.
 
 ```
 frontend/src/
@@ -834,8 +834,12 @@ frontend/src/
   app/         queryClient.ts, router.tsx, AppProviders.tsx
   components/  ui/ (Button, Input+Field, Badge, Card, Dialog, Tooltip, Skeleton, EmptyState, ErrorState,
                Spinner, cx), layout/ (PageContainer, PageHeader, PageStack)
-  features/    health/ (useHealth, HealthStatus), session/ (SessionDialog)
-  layouts/     AppShell.tsx, navigation.ts        pages/  HomePage, NotFoundPage, RouteErrorPage
+  features/    health/, session/, resumes/ (queries, overview, status badges), matches/ (queries,
+               overview, match item), profile/ (profile view helpers, overview), dashboard/ (section
+               card, profile gate, quick actions)
+  lib/         format.ts (pure date/period formatting)
+  layouts/     AppShell.tsx, navigation.ts
+  pages/       DashboardPage, ProfilePage (lazy-loaded), NotFoundPage, RouteErrorPage
   test/        MSW server, setup, render helpers
 ```
 
@@ -873,6 +877,99 @@ frontend/src/
   `ALL_SESSION_QUERIES`. The request itself still completes on the server.
 * **The page area remounts on every session switch** (`<Outlet key={sessionId} />`), so no
   component state (form input, selections, results) carries over into another session.
+
+### Dashboard (Phase 5B.3 Stage 1)
+Every number and label on the dashboard comes from the backend. There is no demo data.
+* **Data flow:** `GET /resumes` (newest first) → the most recent resume → only if its extraction
+  succeeded: `GET /resumes/{id}/profile` and `GET /resumes/{id}/matches`. Requests whose answer is
+  already known (a 409 for a profile that wasn't extracted) are never sent.
+* **Sections:**
+  * resume overview: count, most recent file, extraction and embedding status;
+  * job matches: score 0–100 as returned, rounded; matching and missing required skills;
+  * skills and experience: only what was extracted;
+  * quick actions;
+  * system status: the shared health query, so one `/health` request serves the header and the page.
+* **No automatic AI work:** `GET /matches` returns the last saved run, and a 404 there means "no run
+  yet". A new run starts only from the **Find matches** button. It sends `explain: false`, so the
+  backend ranks with its deterministic scoring and makes no Gemini chat call.
+* **States:** every section has loading skeletons, an empty state, and an error state with retry.
+  401 is explained in user terms. Each section has its own error boundary, so one failure doesn't
+  blank the page.
+* **Honest navigation:** quick actions link only to things that exist. Job discovery is listed as
+  upcoming, not as a button.
+
+### Resume upload (Phase 5B.3 Stage 2)
+* **The backend processes a resume inside the upload request.** `POST /resumes/upload` validates
+  the file, stores the extracted text, extracts the profile (Gemini, or rule-based without a key)
+  and creates the embedding, then returns the record with final statuses. The frontend therefore
+  **never** calls `/extract` or `/embedding` after an upload: that would repeat the AI work.
+  "Extracting" isn't a stored state; it's only the time the request is in flight.
+* **Client-side pre-checks** mirror the backend (`.pdf`/`.txt` by extension, not empty, ≤ 5 MB by
+  default). The server stays the authority and its messages (415/413/422 with `{code, message}`) are
+  shown as-is.
+* **No fake progress.** `fetch` can't report upload progress, and the real wait is server-side
+  processing that doesn't report progress either, so the UI shows one indeterminate state.
+* **The original file is not stored.** Only the extracted text (at most 60,000 characters), the
+  profile and the embedding are kept.
+* **Retries are deliberate and separate.**
+  * **Retry extraction** (`POST /resumes/{id}/extract`, which also re-embeds) is offered only when
+    extraction failed or was interrupted.
+  * **Retry embedding** (`POST /resumes/{id}/embedding`) is offered only when the profile exists
+    but the embedding failed or was interrupted.
+  * Nothing is offered for `unavailable`, which means no API key, so retrying can't help.
+  * A retry that returns 200 but still reports failure is shown as a failure.
+* **Session safety:**
+  * Uploads use `useSessionMutation`, so the session is captured at submit time and a late
+    result from a previous session is dropped.
+  * The page is remounted on a switch, so page-local state such as the selected file is reset.
+  * The upload state lives in the page, so closing the dialog never loses an upload in progress.
+
+### Candidate profile (Phase 5B.3 Stage 3)
+`/profile` shows everything `GET /resumes/{id}/profile` returns for the most recent resume, and
+nothing else.
+* **Stated vs inferred skills.** The backend only keeps a skill as `explicitly_stated` if it is
+  literally named in the resume, and only keeps an evidence quote if it appears there verbatim.
+  The page marks each skill (visually and in screen-reader text) and puts the verbatim quote behind
+  a "Show evidence" disclosure, not a tooltip, so it also works on touch devices.
+  * `confidence` is shown only as a caveated detail: it's the extraction's own, uncalibrated
+    number, and ranking uses fixed weights (stated 1.0, inferred 0.5) instead.
+  * `primary_stack` and `soft_skills` are plain strings in the schema, so they carry no evidence.
+* **Missing is not zero.** `years_experience: null` shows "Not determined from the resume"; a
+  real `0` shows "0 years". Empty lists say so, and preferences appear only when the resume states
+  them.
+* **Professional roles and internships stay separate**, as the backend extracted them.
+* **States:**
+  * no resume → a link to the dashboard upload;
+  * extraction pending or failed → the processing status with **Retry extraction** (the profile
+    isn't requested, since the backend would answer 409);
+  * 404 and 409 → plain-language errors with a retry that also refreshes the resume list.
+* **Code splitting:** the profile page is a separate ~15 kB chunk (`React.lazy` with a skeleton
+  fallback, kept in its own module so it doesn't pull the page back in). The dashboard stays eager
+  because it's the landing page.
+
+### Multiple resumes (Phase 5B.3 Stage 4)
+* **Active resume:**
+  * The dashboard and `/profile` show one *active* resume. The newest is active by default; another
+    can be selected from the dashboard's resume list, or from the picker on `/profile`. The profile,
+    matches and retry actions all follow it.
+  * The selection is only a preference, always resolved against the current session's
+    `GET /resumes` list. An id the list doesn't contain (deleted, or another session's) falls back
+    to the newest, so the app never requests a resume id the list didn't return.
+  * It's kept in memory above the routes, stamped with its session, and reset on every session
+    switch. It isn't put in the URL, where a stale `?resume=` would outlive a session switch.
+  * A new upload becomes the active resume.
+* **Deletion:**
+  * `DELETE /resumes/{id}` is a hard delete: stored text, profile, embedding and saved matches go
+    (FK CASCADE); assistant conversations stay, unlinked (FK SET NULL). The confirmation dialog says
+    exactly that.
+  * While the request runs the dialog can't be dismissed and the button can't be pressed again.
+  * On success, in the session it started in, the resume's cached profile and matches are removed,
+    the selection forgets it and the list refreshes, so the active resume falls back to the newest
+    remaining one, or the empty state. A 404 is treated as "already deleted".
+* **Vendor chunks:** `build.rolldownOptions.output.codeSplitting.groups` puts React and the router,
+  TanStack Query, and Radix/Lucide in separate chunks. Vite 8 bundles with Rolldown, where Rollup's
+  `manualChunks` and the `rollupOptions` name are deprecated aliases. Largest chunk: `react`,
+  313 kB (99 kB gzipped); no chunk-size warning.
 
 ### Design system
 Tokens live in `src/index.css` (Tailwind v4 `@theme`), so each becomes a utility class
@@ -1120,7 +1217,11 @@ outputs, cached in `backend/.cache/live_embeddings/job_embeddings.json` (gitigno
 - [x] **Gemini resilience** — shared retry policy (server retry delay, cap, 504 budget, transient vs permanent), embedding pacing, partial-batch persistence, independent live checks, real-embedding cache for live tests, explicit NOT VERIFIED skips, session-wide prefetch gate, embedding-free agent live test, AFC disabled on all requests, non-live Gemini guard, no empty conversations from failed `/agent/chat`; 295 deterministic tests
 - [x] **Phase 5A.1 API readiness** — standalone outreach endpoint, single-job match endpoint (search-consistent), typed OpenAPI with documented errors and accurate session header, CORS exposes X-Request-ID (also on 500s); 316 deterministic tests
 - [x] **Phase 5B.1 Frontend foundation** — Vite + React 19 + strict TS + Tailwind v4, generated OpenAPI types, single API client (session header, timeouts, GET-only retries, typed errors), session store/provider with cache clearing, TanStack Query, live health status, app shell; 43 frontend tests
-- [ ] **Phase 5B.2 Session safety + design system** — explicit per-request session ids, session-safe mutations, page remount on switch; design tokens, UI components, responsive AppShell; 83 frontend tests (implemented, awaiting review)
-- [ ] **Phase 5B.3+** — product screens (resumes, job discovery, matching, assistant)
+- [x] **Phase 5B.2 Session safety + design system** — explicit per-request session ids, session-safe mutations, page remount on switch; design tokens, UI components, responsive AppShell; 83 frontend tests
+- [ ] **Phase 5B.3 Stage 1 Dashboard** — live resume overview, saved matches with an explicit AI-free match run, extracted skills and experience, shared health status (approved, not yet committed)
+- [ ] **Phase 5B.3 Stage 2 Resume upload** — drag-and-drop/browse upload with pre-validation, real processing statuses, separate deliberate extraction/embedding retries, session-safe (not yet committed)
+- [ ] **Phase 5B.3 Stage 3 Candidate profile** — lazy `/profile` route with stated/inferred skills and verbatim evidence, roles vs internships, projects, education, certifications, stated preferences, honest missing values (not yet committed)
+- [ ] **Phase 5B.3 Stage 4 Multiple resumes** — session-scoped active-resume selection across dashboard and profile, confirmed hard delete with fallback, vendor chunk splitting (no >500 kB chunk); 165 frontend tests (implemented, awaiting review)
+- [ ] **Phase 5B.3+** — resume upload, job discovery, match detail, assistant
 - [ ] **Phase 6** — evaluation suite (P@5, R@5, NDCG@5), latency/token observability
 - [ ] **Phase 7** — Docker Compose full stack, Render/Railway deployment

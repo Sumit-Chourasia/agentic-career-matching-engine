@@ -11,6 +11,7 @@ import { routes } from "./router";
 
 function renderAt(path: string) {
   server.use(
+    http.get(`${TEST_API}/resumes`, () => HttpResponse.json([])), // the dashboard loads this session's resumes
     http.get(`${TEST_API}/health`, () =>
       HttpResponse.json({
         status: "ok",

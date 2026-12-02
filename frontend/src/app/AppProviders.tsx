@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ApiProvider } from "../api/ApiProvider";
 import type { ApiClient } from "../api/client";
 import { TooltipProvider } from "../components/ui/Tooltip";
+import { ActiveResumeProvider } from "../features/resumes/activeResume";
 import { SessionProvider } from "../session/SessionProvider";
 import type { SessionStore } from "../session/sessionStore";
 
@@ -23,7 +24,9 @@ export function AppProviders({
     <QueryClientProvider client={queryClient}>
       <ApiProvider client={apiClient}>
         <SessionProvider store={sessionStore}>
-          <TooltipProvider>{children}</TooltipProvider>
+          <ActiveResumeProvider>
+            <TooltipProvider>{children}</TooltipProvider>
+          </ActiveResumeProvider>
         </SessionProvider>
       </ApiProvider>
     </QueryClientProvider>

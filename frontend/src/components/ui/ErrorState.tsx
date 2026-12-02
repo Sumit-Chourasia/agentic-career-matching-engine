@@ -9,6 +9,8 @@ interface ErrorStateProps {
   /** The failure. ApiError messages are already user-safe; other errors get a generic message. */
   error: unknown;
   title?: ReactNode;
+  /** Replaces the derived message, for failures that need a domain explanation (e.g. a 409). */
+  message?: ReactNode;
   onRetry?: () => void;
   /** True while the retry is running. */
   retrying?: boolean;
@@ -18,6 +20,10 @@ interface ErrorStateProps {
 }
 
 function messageFor(error: unknown): string {
+  // The backend's 401 text is about a header; tell the user what they can actually do.
+  if (error instanceof ApiError && error.status === 401) {
+    return "This browser's session key was not accepted. Open “Session” and start a new session.";
+  }
   if (error instanceof ApiError) return error.message;
   return "Something unexpected went wrong.";
 }
@@ -30,6 +36,7 @@ function messageFor(error: unknown): string {
 export function ErrorState({
   error,
   title = "Something went wrong",
+  message,
   onRetry,
   retrying = false,
   variant = "block",
@@ -49,7 +56,7 @@ export function ErrorState({
       <AlertTriangle className={cx("shrink-0", variant === "block" ? "size-7" : "mt-0.5 size-5")} aria-hidden="true" />
       <div className={cx("min-w-0", variant === "inline" && "flex-1")}>
         <p className="text-sm font-semibold">{title}</p>
-        <p className="mt-1 text-sm">{messageFor(error)}</p>
+        <p className="mt-1 text-sm">{message ?? messageFor(error)}</p>
         {requestId && <p className="mt-1 font-mono text-xs opacity-80">Reference: {requestId}</p>}
       </div>
       {onRetry && (
